@@ -1,0 +1,1075 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Minimalist Öğretim Tasarımı: Arduino Akıllı Fan Simülasyonu</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0f172a;
+            color: #f8fafc;
+        }
+        code, pre, textarea.code-editor, .serial-output {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        /* Fan Pervanesi Dönme Animasyonu */
+        @keyframes spinFan {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+        .fan-spinning {
+            transform-box: fill-box;
+            transform-origin: center;
+            animation: spinFan 0.45s linear infinite;
+        }
+        .fan-stopping {
+            transform-box: fill-box;
+            transform-origin: center;
+            transition: transform 0.8s ease-out;
+        }
+
+        /* Aşırı Isınma / Kısa Devre Titreşim ve Parlama Animasyonu */
+        @keyframes overheatPulse {
+            0%, 100% { filter: drop-shadow(0 0 6px rgba(239, 68, 68, 0.9)); transform: scale(1); }
+            50% { filter: drop-shadow(0 0 18px rgba(239, 68, 68, 1)); transform: scale(1.03); }
+        }
+        .sensor-overheat {
+            animation: overheatPulse 0.7s infinite;
+        }
+
+        /* Pin Hover ve Seçim Efektleri */
+        .pin-node {
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+        .pin-node:hover {
+            r: 8;
+            stroke: #38bdf8;
+            stroke-width: 3px;
+        }
+        .pin-selected {
+            r: 8.5;
+            stroke: #facc15;
+            stroke-width: 3.5px;
+            filter: drop-shadow(0 0 8px #facc15);
+        }
+
+        /* Kablo Üzerine Gelince Silme İpucu */
+        .wire-path {
+            cursor: pointer;
+            transition: stroke-width 0.15s ease, opacity 0.15s ease;
+        }
+        .wire-path:hover {
+            stroke-width: 6.5px;
+            opacity: 0.85;
+        }
+
+        /* Özel Kaydırma Çubuğu */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #1e293b;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #475569;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #64748b;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col overflow-x-hidden">
+
+    <!-- Üst Bilgi ve Değerlendirme Çubuğu -->
+    <header class="bg-slate-900 border-b border-slate-800 px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-md z-10">
+        <div class="flex items-center gap-3">
+            <div class="bg-teal-500/20 border border-teal-500/40 p-2 rounded-xl text-teal-400">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z"/>
+                </svg>
+            </div>
+            <div>
+                <div class="flex items-center gap-2">
+                    <h1 class="text-base sm:text-lg font-bold text-white tracking-tight">Arduino Sıcaklık Kontrollü Fan Simülasyonu</h1>
+                    <span class="hidden md:inline-block text-[11px] font-medium px-2 py-0.5 rounded-full bg-teal-500/10 text-teal-300 border border-teal-500/30">Minimalist Öğretim Tasarımı</span>
+                </div>
+                <p class="text-xs text-slate-400">Eylem Odaklı Öğrenme • Gerçek Görevler • Hata Tanıma ve Kurtarma</p>
+            </div>
+        </div>
+
+        <!-- Sağ Kontrol Butonları: Hata Avı Modu & Devreyi Sıfırla -->
+        <div class="flex items-center gap-2 sm:gap-3">
+            <!-- Hata Avı Sayaç Göstergesi (Aktif olduğunda görünür) -->
+            <div id="bugHuntBanner" class="hidden items-center gap-2 bg-amber-500/15 border border-amber-500/40 text-amber-300 px-3 py-1.5 rounded-xl text-xs font-semibold">
+                <span class="animate-pulse">🔍 Hata Avı Aktif!</span>
+                <span id="bugHuntTimer" class="font-mono bg-slate-950 px-2 py-0.5 rounded text-amber-400">05:00</span>
+                <button onclick="checkBugHuntSuccess()" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-2.5 py-1 rounded-lg transition">Kontrol Et</button>
+            </div>
+
+            <button id="btnBugHunt" onclick="startBugHuntMode()" class="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-medium px-3.5 py-2 rounded-xl shadow transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+                </svg>
+                <span>Hata Avı Modu (Test)</span>
+            </button>
+
+            <button onclick="resetAllWires()" class="flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs sm:text-sm font-medium px-3 py-2 rounded-xl transition" title="Tüm kabloları sök">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+                </svg>
+                <span class="hidden sm:inline">Kabloları Sök</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Bildirim Mesaj Kutusu (alert() yerine) -->
+    <div id="toastNotification" class="fixed bottom-5 right-5 z-50 hidden max-w-md bg-slate-800 border-l-4 border-teal-400 text-white px-4 py-3 rounded-xl shadow-2xl transition-all duration-300">
+        <div class="flex items-start gap-3">
+            <div id="toastIcon" class="text-lg">💡</div>
+            <div class="flex-1">
+                <h4 id="toastTitle" class="text-sm font-bold text-white">Bilgi</h4>
+                <p id="toastMessage" class="text-xs text-slate-300 mt-0.5 leading-relaxed"></p>
+            </div>
+            <button onclick="hideToast()" class="text-slate-400 hover:text-white text-sm">✕</button>
+        </div>
+    </div>
+
+    <!-- Ana 3 Sütunlu Çalışma Alanı -->
+    <main class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 p-4 max-w-[1600px] w-full mx-auto">
+
+        <!-- 1. SOL PANEL: Minimalist Görev Kartları (4 Sütun) -->
+        <section class="lg:col-span-4 flex flex-col gap-3 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 shadow-lg">
+            <!-- Kart Seçici Sekmeler -->
+            <div class="grid grid-cols-3 gap-1.5 bg-slate-950 p-1.5 rounded-xl border border-slate-800">
+                <button onclick="selectCard(1)" id="tabCard1" class="py-2 px-2 rounded-lg text-xs font-semibold transition flex flex-col items-center gap-0.5 bg-teal-600 text-white shadow">
+                    <span>Kart 1</span>
+                    <span class="text-[10px] opacity-85 font-normal">Fanı Çalıştır</span>
+                </button>
+                <button onclick="selectCard(2)" id="tabCard2" class="py-2 px-2 rounded-lg text-xs font-semibold transition flex flex-col items-center gap-0.5 text-slate-400 hover:text-white hover:bg-slate-800">
+                    <span>Kart 2</span>
+                    <span class="text-[10px] opacity-85 font-normal">Sıcaklığı Ölç</span>
+                </button>
+                <button onclick="selectCard(3)" id="tabCard3" class="py-2 px-2 rounded-lg text-xs font-semibold transition flex flex-col items-center gap-0.5 text-slate-400 hover:text-white hover:bg-slate-800">
+                    <span>Kart 3</span>
+                    <span class="text-[10px] opacity-85 font-normal">Otomasyon</span>
+                </button>
+            </div>
+
+            <!-- Aktif Görev Kartı İçeriği -->
+            <div id="cardContentArea" class="flex-1 flex flex-col justify-between gap-4 overflow-y-auto pr-1">
+                <!-- Dinamik olarak JS ile doldurulacak -->
+            </div>
+
+            <!-- Hata Tanıma ve Kurtarma Kutusu (Error Recognition & Recovery) -->
+            <div class="bg-rose-950/30 border border-rose-500/30 rounded-xl p-3.5">
+                <div class="flex items-center gap-2 text-rose-400 font-semibold text-xs mb-2">
+                    <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                    </svg>
+                    <span>İŞLER TERS GİDERSE (Hata Tanıma ve Kurtarma)</span>
+                </div>
+                <div id="errorRecoveryArea" class="space-y-2 text-xs text-slate-300">
+                    <!-- Dinamik hata kurtarma ipuçları -->
+                </div>
+            </div>
+        </section>
+
+        <!-- 2. ORTA PANEL: Etkileşimli Görsel Devre Tahtası (4 Sütun) -->
+        <section class="lg:col-span-4 flex flex-col gap-3 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 shadow-lg">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h2 class="text-sm font-bold text-white flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full bg-teal-400 animate-ping"></span>
+                        Etkileşimli Devre Tahtası
+                    </h2>
+                    <p id="wiringHint" class="text-[11px] text-slate-400 mt-0.5">Kablo çekmek için önce bir pine, sonra hedef pine tıklayın.</p>
+                </div>
+                <span id="activePinBadge" class="hidden text-[11px] font-mono bg-amber-500/20 text-amber-300 border border-amber-500/40 px-2.5 py-1 rounded-lg">
+                    Seçili: -
+                </span>
+            </div>
+
+            <!-- SVG Devre Simülasyon Alanı -->
+            <div class="relative flex-1 min-h-[380px] bg-slate-950 rounded-xl border border-slate-800 overflow-hidden flex items-center justify-center select-none">
+                <!-- Izgara Arka Plan -->
+                <svg id="circuitSvg" viewBox="0 0 420 460" class="w-full h-full max-h-[460px]">
+                    <defs>
+                        <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
+                            <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#1e293b" stroke-width="0.8"/>
+                        </pattern>
+                    </defs>
+                    <rect width="420" height="460" fill="url(#grid)" />
+
+                    <!-- 1. SOL ÜST BİLEŞEN: 5V DC SOĞUTMA FANI -->
+                    <g transform="translate(22, 22)">
+                        <rect x="0" y="0" width="155" height="150" rx="14" fill="#1e293b" stroke="#334155" stroke-width="2"/>
+                        <text x="77" y="20" text-anchor="middle" fill="#94a3b8" font-size="11" font-weight="bold">5V DC SOĞUTMA FANI</text>
+                        
+                        <!-- Fan Gövdesi -->
+                        <circle cx="77" cy="76" r="44" fill="#0f172a" stroke="#475569" stroke-width="3"/>
+                        <!-- Dönen Pervane Grubu -->
+                        <g id="fanBladesGroup" transform="translate(77, 76)">
+                            <g id="fanSpinner" class="fan-stopping">
+                                <path d="M -5 -5 C -18 -25, 18 -25, 5 -5 Z" fill="#38bdf8"/>
+                                <path d="M 5 -5 C 25 -18, 25 18, 5 5 Z" fill="#38bdf8"/>
+                                <path d="M 5 5 C 18 25, -18 25, -5 5 Z" fill="#38bdf8"/>
+                                <path d="M -5 5 C -25 18, -25 -18, -5 -5 Z" fill="#38bdf8"/>
+                                <circle cx="0" cy="0" r="10" fill="#1e293b" stroke="#94a3b8" stroke-width="2"/>
+                            </g>
+                        </g>
+
+                        <!-- Fan Pinleri -->
+                        <text x="45" y="133" text-anchor="middle" fill="#f87171" font-size="10" font-weight="bold">VCC (+)</text>
+                        <circle id="pin-FAN_VCC" data-pin="FAN_VCC" data-label="Fan (+) Kırmızı" cx="45" cy="143" r="6" fill="#ef4444" stroke="#ffffff" stroke-width="1.5" class="pin-node"/>
+
+                        <text x="110" y="133" text-anchor="middle" fill="#94a3b8" font-size="10" font-weight="bold">GND (-)</text>
+                        <circle id="pin-FAN_GND" data-pin="FAN_GND" data-label="Fan (-) Siyah" cx="110" cy="143" r="6" fill="#334155" stroke="#ffffff" stroke-width="1.5" class="pin-node"/>
+                    </g>
+
+                    <!-- 2. SAĞ ÜST BİLEŞEN: LM35 SICAKLIK SENSÖRÜ -->
+                    <g id="lm35Component" transform="translate(235, 22)">
+                        <rect x="0" y="0" width="162" height="150" rx="14" fill="#1e293b" stroke="#334155" stroke-width="2"/>
+                        <text x="81" y="20" text-anchor="middle" fill="#94a3b8" font-size="11" font-weight="bold">LM35 SICAKLIK SENSÖRÜ</text>
+
+                        <!-- LM35 TO-92 Gövde -->
+                        <path d="M 51 82 L 51 50 C 51 34, 111 34, 111 50 L 111 82 Z" fill="#0f172a" stroke="#64748b" stroke-width="2.5"/>
+                        <text x="81" y="65" text-anchor="middle" fill="#e2e8f0" font-size="11" font-weight="bold">LM35DZ</text>
+                        <!-- Sensör Bacakları -->
+                        <line x1="61" y1="82" x2="61" y2="115" stroke="#cbd5e1" stroke-width="3"/>
+                        <line x1="81" y1="82" x2="81" y2="115" stroke="#cbd5e1" stroke-width="3"/>
+                        <line x1="101" y1="82" x2="101" y2="115" stroke="#cbd5e1" stroke-width="3"/>
+
+                        <!-- Aşırı Isınma Uyarı Rozeti (Gizli) -->
+                        <g id="overheatBadge" class="hidden">
+                            <rect x="18" y="32" width="126" height="24" rx="6" fill="#dc2626"/>
+                            <text x="81" y="48" text-anchor="middle" fill="#ffffff" font-size="10" font-weight="bold">🔥 AŞIRI ISINMA! TERS BAĞLI</text>
+                        </g>
+
+                        <!-- Sensör Pinleri -->
+                        <text x="42" y="131" text-anchor="middle" fill="#f87171" font-size="10" font-weight="bold">+Vs (5V)</text>
+                        <circle id="pin-LM35_VCC" data-pin="LM35_VCC" data-label="LM35 5V Bacağı" cx="42" cy="143" r="6" fill="#ef4444" stroke="#ffffff" stroke-width="1.5" class="pin-node"/>
+
+                        <text x="81" y="131" text-anchor="middle" fill="#38bdf8" font-size="10" font-weight="bold">Vout (A0)</text>
+                        <circle id="pin-LM35_OUT" data-pin="LM35_OUT" data-label="LM35 Sinyal (Vout)" cx="81" cy="143" r="6" fill="#0284c7" stroke="#ffffff" stroke-width="1.5" class="pin-node"/>
+
+                        <text x="122" y="131" text-anchor="middle" fill="#94a3b8" font-size="10" font-weight="bold">GND</text>
+                        <circle id="pin-LM35_GND" data-pin="LM35_GND" data-label="LM35 GND Bacağı" cx="122" cy="143" r="6" fill="#334155" stroke="#ffffff" stroke-width="1.5" class="pin-node"/>
+                    </g>
+
+                    <!-- 3. ALT BİLEŞEN: ARDUINO UNO KARTI -->
+                    <g transform="translate(35, 240)">
+                        <!-- PCB Ana Gövde -->
+                        <rect x="0" y="0" width="350" height="200" rx="14" fill="#0f766e" stroke="#14b8a6" stroke-width="2.5"/>
+                        <!-- USB Portu -->
+                        <rect x="-12" y="25" width="36" height="44" rx="4" fill="#94a3b8" stroke="#cbd5e1" stroke-width="2"/>
+                        <text x="6" y="51" text-anchor="middle" fill="#1e293b" font-size="9" font-weight="bold">USB</text>
+                        <!-- Güç Jakı -->
+                        <rect x="-10" y="130" width="34" height="36" rx="4" fill="#1e293b" stroke="#475569" stroke-width="2"/>
+
+                        <!-- Mikrodenetleyici Çipi (ATmega328P) -->
+                        <rect x="135" y="95" width="130" height="36" rx="4" fill="#1e293b" stroke="#334155" stroke-width="2"/>
+                        <text x="200" y="117" text-anchor="middle" fill="#94a3b8" font-size="10" font-family="monospace">ATMEGA328P-PU</text>
+
+                        <!-- Arduino Başlık ve Durum LED'i -->
+                        <text x="70" y="48" fill="#ffffff" font-size="15" font-weight="bold" letter-spacing="1">ARDUINO</text>
+                        <text x="152" y="48" fill="#ccfbf1" font-size="12" font-weight="bold">UNO</text>
+                        <circle id="arduinoPowerLed" cx="315" cy="44" r="5" fill="#22c55e" stroke="#ffffff" stroke-width="1"/>
+                        <text x="298" y="47" text-anchor="end" fill="#ccfbf1" font-size="9">ON</text>
+
+                        <!-- ÜST PIN BAŞLIKLARI (DİJİTAL PİNLER) -->
+                        <rect x="115" y="8" width="215" height="26" rx="5" fill="#1e293b"/>
+                        
+                        <circle id="pin-ARD_D13" data-pin="ARD_D13" data-label="Arduino D13" cx="135" cy="18" r="5.5" fill="#0f172a" stroke="#94a3b8" stroke-width="1.5" class="pin-node"/>
+                        <text x="135" y="31" text-anchor="middle" fill="#e2e8f0" font-size="8">D13</text>
+
+                        <circle id="pin-ARD_D9" data-pin="ARD_D9" data-label="Arduino D9 (PWM)" cx="185" cy="18" r="6" fill="#0f172a" stroke="#38bdf8" stroke-width="2" class="pin-node"/>
+                        <text x="185" y="31" text-anchor="middle" fill="#38bdf8" font-size="8.5" font-weight="bold">D9~</text>
+
+                        <circle id="pin-ARD_D5" data-pin="ARD_D5" data-label="Arduino D5" cx="235" cy="18" r="5.5" fill="#0f172a" stroke="#94a3b8" stroke-width="1.5" class="pin-node"/>
+                        <text x="235" y="31" text-anchor="middle" fill="#e2e8f0" font-size="8">D5</text>
+
+                        <circle id="pin-ARD_GND_TOP" data-pin="ARD_GND_TOP" data-label="Arduino GND (Üst)" cx="295" cy="18" r="6" fill="#0f172a" stroke="#cbd5e1" stroke-width="2" class="pin-node"/>
+                        <text x="295" y="31" text-anchor="middle" fill="#cbd5e1" font-size="8.5" font-weight="bold">GND</text>
+
+                        <!-- ALT PIN BAŞLIKLARI (GÜÇ & ANALOG PİNLER) -->
+                        <rect x="85" y="164" width="245" height="28" rx="5" fill="#1e293b"/>
+
+                        <circle id="pin-ARD_5V" data-pin="ARD_5V" data-label="Arduino 5V Güç" cx="110" cy="180" r="6" fill="#ef4444" stroke="#ffffff" stroke-width="1.5" class="pin-node"/>
+                        <text x="110" y="172" text-anchor="middle" fill="#fca5a5" font-size="8.5" font-weight="bold">5V</text>
+
+                        <circle id="pin-ARD_GND_BOT" data-pin="ARD_GND_BOT" data-label="Arduino GND (Alt)" cx="155" cy="180" r="6" fill="#334155" stroke="#ffffff" stroke-width="1.5" class="pin-node"/>
+                        <text x="155" y="172" text-anchor="middle" fill="#cbd5e1" font-size="8.5" font-weight="bold">GND</text>
+
+                        <circle id="pin-ARD_A0" data-pin="ARD_A0" data-label="Arduino Analog A0" cx="235" cy="180" r="6" fill="#0284c7" stroke="#ffffff" stroke-width="1.5" class="pin-node"/>
+                        <text x="235" y="172" text-anchor="middle" fill="#7dd3fc" font-size="8.5" font-weight="bold">A0</text>
+
+                        <circle id="pin-ARD_A1" data-pin="ARD_A1" data-label="Arduino Analog A1" cx="285" cy="180" r="5.5" fill="#0f172a" stroke="#94a3b8" stroke-width="1.5" class="pin-node"/>
+                        <text x="285" y="172" text-anchor="middle" fill="#e2e8f0" font-size="8">A1</text>
+                    </g>
+
+                    <!-- ÇİZİLEN JUMPER KABLOLAR KATMANI -->
+                    <g id="wiresLayer"></g>
+                </svg>
+
+                <!-- Sağ Üst Köşe Kablo Silme İpucu -->
+                <div class="absolute bottom-2 right-2 bg-slate-900/90 border border-slate-700/80 px-2.5 py-1 rounded-lg text-[10px] text-slate-400">
+                    💡 Yanlış kabloyu sökmek için üzerine tıklayın
+                </div>
+            </div>
+
+            <!-- Ortam Sıcaklığı Simülasyon Kontrolü -->
+            <div class="bg-slate-950 border border-slate-800 rounded-xl p-3.5">
+                <div class="flex items-center justify-between mb-1.5">
+                    <label for="tempSlider" class="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                        <span>🌡️ Ortam Sıcaklığı (Sensöre Dokun):</span>
+                    </label>
+                    <span id="tempDisplayBadge" class="font-mono text-sm font-bold px-2.5 py-0.5 rounded-lg bg-sky-500/20 text-sky-300 border border-sky-500/30">
+                        24.0 °C
+                    </span>
+                </div>
+                <input id="tempSlider" type="range" min="15" max="45" step="0.5" value="24" oninput="updateEnvironmentTemp(this.value)" class="w-full accent-teal-500 cursor-pointer h-2 bg-slate-800 rounded-lg">
+                <div class="flex justify-between text-[10px] text-slate-500 mt-1 font-mono">
+                    <span>15°C (Serin)</span>
+                    <span class="text-amber-400">28°C (Eşik)</span>
+                    <span>45°C (Sıcak)</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- 3. SAĞ PANEL: Minimalist Arduino IDE & Seri Port Ekranı (4 Sütun) -->
+        <section class="lg:col-span-4 flex flex-col gap-3 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 shadow-lg">
+            <!-- IDE Üst Araç Çubuğu -->
+            <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-950 border border-slate-800 p-2.5 rounded-xl">
+                <div class="flex items-center gap-2">
+                    <label for="comPortSelect" class="text-[11px] font-medium text-slate-400">Port:</label>
+                    <select id="comPortSelect" onchange="handlePortChange()" class="bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded-lg px-2 py-1.5 focus:outline-none focus:border-teal-500">
+                        <option value="NONE">-- Port Seçilmedi --</option>
+                        <option value="COM3" selected>COM3 (Arduino Uno)</option>
+                    </select>
+                </div>
+
+                <div class="flex items-center gap-2">
+                    <button onclick="loadCardTemplateCode()" class="text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 px-2.5 py-1.5 rounded-lg transition" title="Seçili görev kartının şablon kodunu editöre yükle">
+                        Şablonu Yükle
+                    </button>
+                    <button onclick="compileAndUploadCode()" class="flex items-center gap-1.5 bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold px-3.5 py-1.5 rounded-lg shadow transition">
+                        <span>Kodu Yükle</span>
+                        <span class="text-sm leading-none">→</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- C++ Kod Editörü -->
+            <div class="flex-1 flex flex-col min-h-[220px] bg-slate-950 border border-slate-800 rounded-xl overflow-hidden">
+                <div class="bg-slate-900/90 border-b border-slate-800 px-3 py-1.5 flex items-center justify-between">
+                    <span class="text-[11px] font-mono text-teal-400">akilli_fan_kontrol.ino</span>
+                    <span id="codeStatusPill" class="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-400">Hazır</span>
+                </div>
+                <textarea id="codeEditor" spellcheck="false" class="code-editor flex-1 w-full bg-slate-950 text-slate-100 text-xs p-3.5 leading-relaxed focus:outline-none resize-none" placeholder="// Arduino kodunuzu buraya yazın veya 'Şablonu Yükle' butonuna basın..."></textarea>
+            </div>
+
+            <!-- Derleyici / Konsol Çıktısı -->
+            <div id="compilerConsole" class="bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-[11px] font-mono text-slate-400 min-h-[54px] max-h-[75px] overflow-y-auto">
+                > Sistem hazır. Kabloları bağlayın ve "Kodu Yükle (→)" butonuna basın.
+            </div>
+
+            <!-- Seri Port Ekranı (Serial Monitor) -->
+            <div class="bg-slate-950 border border-slate-800 rounded-xl overflow-hidden flex flex-col h-[145px]">
+                <div class="bg-slate-900 border-b border-slate-800 px-3 py-1.5 flex items-center justify-between">
+                    <div class="flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                        <span class="text-[11px] font-semibold text-slate-200">Seri Port Ekranı</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button onclick="clearSerialMonitor()" class="text-[10px] text-slate-400 hover:text-white px-1.5 py-0.5 rounded bg-slate-800">Temizle</button>
+                        <select id="baudRateSelect" class="bg-slate-900 border border-slate-700 text-slate-200 text-[11px] rounded px-2 py-0.5 focus:outline-none">
+                            <option value="9600" selected>9600 baud</option>
+                            <option value="115200">115200 baud</option>
+                        </select>
+                    </div>
+                </div>
+                <div id="serialOutput" class="serial-output flex-1 p-2.5 text-xs text-emerald-400 overflow-y-auto space-y-0.5">
+                    <span class="text-slate-500 italic">Seri iletişim bekleniyor...</span>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <script>
+        /* =========================================================================
+           MİNİMALİST ÖĞRETİM TASARIMI - GÖREV KARTLARI VERİ YAPISI (CARROLL İLKELERİ)
+           ========================================================================= */
+        const TASK_CARDS = {
+            1: {
+                title: "Kart 1: İlk Hareket – Fanı Çalıştır",
+                duration: "10 Dakika",
+                goal: "Teorik anlatım yok! Doğrudan fanı Arduino'ya bağla ve 3 saniye aralıklarla çalışıp durmasını sağla.",
+                steps: [
+                    "Fanın <strong>VCC (+)</strong> pinini Arduino üzerindeki <strong>D9~</strong> pinine bağla.",
+                    "Fanın <strong>GND (-)</strong> pinini Arduino üzerindeki <strong>GND</strong> pinine bağla.",
+                    "Sağdaki IDE'den <strong>Kodu Yükle (→)</strong> butonuna bas ve pervanenin dönüşünü gözlemle."
+                ],
+                scaffolding: null,
+                errors: [
+                    {
+                        symptom: "IDE konsolunda <code>avrdude: stk500_getsync()</code> hatası çıkıyor.",
+                        fix: "Üstteki <strong>Port</strong> menüsünden <em>COM3 (Arduino Uno)</em> seçeneğini aktif et."
+                    },
+                    {
+                        symptom: "Kod yüklendi ama fan dönmüyor.",
+                        fix: "Kabloların <strong>D9~</strong> ve <strong>GND</strong> pinlerine tam bağlandığından emin ol."
+                    }
+                ],
+                templateCode: `void setup() {\n  pinMode(9, OUTPUT);\n}\n\nvoid loop() {\n  digitalWrite(9, HIGH); // Fanı çalıştır\n  delay(3000);\n  digitalWrite(9, LOW);  // Fanı durdur\n  delay(3000);\n}`
+            },
+            2: {
+                title: "Kart 2: Ortamı Dinle – Sıcaklığı Ölç",
+                duration: "15 Dakika",
+                goal: "LM35 sıcaklık sensörünü devreye ekle ve ortam sıcaklığını Seri Port Ekranında gerçek zamanlı oku.",
+                steps: [
+                    "LM35 sensörünün <strong>+Vs (5V)</strong> bacağını Arduino <strong>5V</strong> pinine bağla.",
+                    "LM35 sensörünün <strong>Vout (A0)</strong> bacağını Arduino <strong>A0</strong> pinine bağla.",
+                    "LM35 sensörünün <strong>GND</strong> bacağını Arduino <strong>GND</strong> pinine bağla ve kodu yükle."
+                ],
+                scaffolding: "Orta paneldeki <strong>Ortam Sıcaklığı</strong> kaydırıcısını hareket ettirerek sensöre parmağınla dokunma etkisi oluştur ve Seri Port değerlerini izle.",
+                errors: [
+                    {
+                        symptom: "Sensör kızarıyor ve <strong>🔥 AŞIRI ISINMA</strong> uyarısı veriyor!",
+                        fix: "<strong>5V</strong> ve <strong>GND</strong> uçlarını ters bağladın! Hemen kablolara tıklayıp sök ve düzelt."
+                    },
+                    {
+                        symptom: "Seri Port Ekranında <code>⸮⸮x⸮</code> gibi bozuk karakterler akıyor.",
+                        fix: "Seri Port sağ alt köşesindeki hızı <strong>9600 baud</strong> olarak ayarla."
+                    }
+                ],
+                templateCode: `void setup() {\n  Serial.begin(9600);\n}\n\nvoid loop() {\n  int hamDeger = analogRead(A0);\n  float sicaklik = (hamDeger * 5.0 / 1024.0) * 100.0;\n  Serial.print("Ortam Sicakligi: ");\n  Serial.print(sicaklik);\n  Serial.println(" C");\n  delay(1000);\n}`
+            },
+            3: {
+                title: "Kart 3: Karar Ver – Otomasyonu Tamamla",
+                duration: "15 Dakika",
+                goal: "Sıcaklık 28°C üzerine çıktığında fanın otomatik çalışmasını sağla ve sistemi tamamla.",
+                steps: [
+                    "Fan (D9, GND) ve LM35 (5V, A0, GND) bağlantılarının tamamının takılı olduğunu doğrula.",
+                    "Editördeki kodu yükle ve sıcaklık kaydırıcısını <strong>28°C üzerine</strong> çıkar.",
+                    "Aşağıdaki <em>Keşif ve Yapı İskelesi</em> görevini tamamlayarak fanın soğuyunca durmasını sağla."
+                ],
+                scaffolding: "<strong>Keşif Görevi (Scaffolding):</strong> Sıcaklığı 28°C altına düşürdüğünde fan hala dönmeye devam ediyor mu? Kodun içindeki <code>if</code> bloğunun altına <code>else { digitalWrite(9, LOW); }</code> komutunu kendin yazıp tekrar yükle!",
+                errors: [
+                    {
+                        symptom: "Sıcaklık 30°C oldu ama fan devreye girmiyor.",
+                        fix: "Fanın kırmızı kablosunun <strong>D9~</strong>, sensör sinyal ucunun <strong>A0</strong> pininde olduğunu ve kodun yüklendiğini kontrol et."
+                    },
+                    {
+                        symptom: "Sıcaklık 25°C'ye düştü ama fan durmuyor.",
+                        fix: "Kodda <code>else</code> bloğu eksik! Sıcaklık 28'den küçük olduğunda <code>digitalWrite(9, LOW);</code> çalışmalı."
+                    }
+                ],
+                templateCode: `void setup() {\n  pinMode(9, OUTPUT);\n  Serial.begin(9600);\n}\n\nvoid loop() {\n  int hamDeger = analogRead(A0);\n  float sicaklik = (hamDeger * 5.0 / 1024.0) * 100.0;\n  Serial.print("Sicaklik: ");\n  Serial.println(sicaklik);\n\n  if (sicaklik > 28.0) {\n    digitalWrite(9, HIGH);\n  }\n  // İPUCU: Sıcaklık düştüğünde fanı durdurmak için buraya else bloğunu ekle!\n\n  delay(800);\n}`
+            }
+        };
+
+        /* =========================================================================
+           SİMÜLASYON DURUM DEĞİŞKENLERİ (STATE)
+           ========================================================================= */
+        let currentCardId = 1;
+        let selectedPinId = null;
+        let wires = []; // { id, from, to, color }
+        let environmentTemp = 24.0;
+        let isCodeUploaded = false;
+        let uploadedProgramType = null; // 'BLINK_FAN', 'READ_TEMP', 'AUTO_FAN_NO_ELSE', 'AUTO_FAN_FULL'
+        let serialBaudInCode = 9600;
+        let fanState = false;
+        let blinkInterval = null;
+        let serialInterval = null;
+
+        // Hata Avı (Biçimlendirici Değerlendirme) Değişkenleri
+        let isBugHuntActive = false;
+        let bugHuntSeconds = 300;
+        let bugHuntTimerInterval = null;
+
+        // Kablo Renk Paleti
+        const WIRE_COLORS = ['#ef4444', '#38bdf8', '#facc15', '#a855f7', '#22c55e', '#f97316'];
+        let colorIndex = 0;
+
+        /* =========================================================================
+           BAŞLANGIÇ YÜKLEMESİ
+           ========================================================================= */
+        window.onload = function () {
+            selectCard(1);
+            initPinListeners();
+            startMainSimulationLoop();
+        };
+
+        /* =========================================================================
+           1. MİNİMALİST GÖREV KARTLARI YÖNETİMİ
+           ========================================================================= */
+        function selectCard(cardId) {
+            currentCardId = cardId;
+            const card = TASK_CARDS[cardId];
+
+            // Sekme stillerini güncelle
+            [1, 2, 3].forEach(id => {
+                const tab = document.getElementById(`tabCard${id}`);
+                if (id === cardId) {
+                    tab.className = "py-2 px-2 rounded-lg text-xs font-semibold transition flex flex-col items-center gap-0.5 bg-teal-600 text-white shadow";
+                } else {
+                    tab.className = "py-2 px-2 rounded-lg text-xs font-semibold transition flex flex-col items-center gap-0.5 text-slate-400 hover:text-white hover:bg-slate-800";
+                }
+            });
+
+            // Görev Kartı İçeriğini Oluştur
+            let stepsHtml = card.steps.map((step, idx) => `
+                <li class="flex items-start gap-2.5 bg-slate-950/80 border border-slate-800/90 p-2.5 rounded-xl">
+                    <span class="w-5 h-5 rounded-full bg-teal-500/20 text-teal-300 border border-teal-500/40 flex items-center justify-center text-[11px] font-bold shrink-0 mt-0.5">${idx + 1}</span>
+                    <span class="text-xs text-slate-200 leading-relaxed">${step}</span>
+                </li>
+            `).join('');
+
+            let scaffoldingHtml = card.scaffolding ? `
+                <div class="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 text-xs text-amber-200 leading-relaxed">
+                    💡 ${card.scaffolding}
+                </div>
+            ` : '';
+
+            document.getElementById('cardContentArea').innerHTML = `
+                <div class="space-y-3">
+                    <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+                        <h3 class="text-sm font-bold text-teal-300">${card.title}</h3>
+                        <span class="text-[11px] font-mono bg-slate-800 text-slate-300 px-2 py-0.5 rounded-md">⏱ ${card.duration}</span>
+                    </div>
+                    <p class="text-xs text-slate-300 bg-slate-800/40 p-2.5 rounded-xl border border-slate-800">
+                        <strong class="text-white">Hedef:</strong> ${card.goal}
+                    </p>
+                    <div>
+                        <h4 class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">Eylem Adımları</h4>
+                        <ul class="space-y-2">${stepsHtml}</ul>
+                    </div>
+                    ${scaffoldingHtml}
+                </div>
+            `;
+
+            // Hata Kurtarma Kutusunu Güncelle
+            document.getElementById('errorRecoveryArea').innerHTML = card.errors.map(err => `
+                <div class="bg-slate-950/70 border border-rose-500/20 rounded-lg p-2">
+                    <div class="text-rose-300 font-medium">• Sorun: ${err.symptom}</div>
+                    <div class="text-emerald-300 mt-0.5">↳ Kurtarma: ${err.fix}</div>
+                </div>
+            `).join('');
+
+            // Editöre kartın şablon kodunu yükle
+            loadCardTemplateCode();
+        }
+
+        function loadCardTemplateCode() {
+            const card = TASK_CARDS[currentCardId];
+            document.getElementById('codeEditor').value = card.templateCode;
+            document.getElementById('codeStatusPill').textContent = "Şablon Yüklendi";
+            document.getElementById('codeStatusPill').className = "text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-300";
+        }
+
+        /* =========================================================================
+           2. ETKİLEŞİMLİ KABLO BAĞLAMA (SVG DEVRE TAHTASI)
+           ========================================================================= */
+        function initPinListeners() {
+            const pinNodes = document.querySelectorAll('.pin-node');
+            pinNodes.forEach(node => {
+                node.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    const pinId = node.getAttribute('data-pin');
+                    const pinLabel = node.getAttribute('data-label');
+                    handlePinClick(pinId, pinLabel);
+                });
+            });
+        }
+
+        function handlePinClick(pinId, pinLabel) {
+            const badge = document.getElementById('activePinBadge');
+
+            if (!selectedPinId) {
+                // İlk pin seçildi
+                selectedPinId = pinId;
+                document.getElementById(`pin-${pinId}`).classList.add('pin-selected');
+                badge.textContent = `Seçili: ${pinLabel}`;
+                badge.classList.remove('hidden');
+            } else if (selectedPinId === pinId) {
+                // Aynı pine tekrar tıklandı -> seçimi iptal et
+                clearPinSelection();
+            } else {
+                // İkinci pin seçildi -> kabloyu oluştur
+                createWire(selectedPinId, pinId);
+                clearPinSelection();
+            }
+        }
+
+        function clearPinSelection() {
+            if (selectedPinId) {
+                const prevEl = document.getElementById(`pin-${selectedPinId}`);
+                if (prevEl) prevEl.classList.remove('pin-selected');
+            }
+            selectedPinId = null;
+            document.getElementById('activePinBadge').classList.add('hidden');
+        }
+
+        function createWire(fromPin, toPin) {
+            // Aynı iki pin arasında zaten kablo varsa ekleme
+            const exists = wires.some(w =>
+                (w.from === fromPin && w.to === toPin) ||
+                (w.from === toPin && w.to === fromPin)
+            );
+            if (exists) {
+                showToast("Bilgi", "Bu iki pin arasında zaten bir bağlantı mevcut.", "ℹ️");
+                return;
+            }
+
+            // Kablo rengini akıllı seç (GND ise koyu gri/siyah, 5V ise kırmızı, diğerleri renkli)
+            let wireColor = WIRE_COLORS[colorIndex % WIRE_COLORS.length];
+            colorIndex++;
+            if (fromPin.includes('GND') || toPin.includes('GND')) wireColor = '#64748b';
+            if (fromPin.includes('5V') || toPin.includes('5V') || fromPin.includes('FAN_VCC')) wireColor = '#ef4444';
+
+            wires.push({
+                id: 'wire_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
+                from: fromPin,
+                to: toPin,
+                color: wireColor
+            });
+
+            renderWires();
+            evaluateHardwareState();
+        }
+
+        function removeWire(wireId) {
+            wires = wires.filter(w => w.id !== wireId);
+            renderWires();
+            evaluateHardwareState();
+        }
+
+        function resetAllWires() {
+            wires = [];
+            clearPinSelection();
+            renderWires();
+            evaluateHardwareState();
+            showToast("Devre Temizlendi", "Tüm jumper kablolar söküldü.", "🧹");
+        }
+
+        // SVG içindeki bir pinin global koordinatını hesapla
+        function getPinCoordinates(pinId) {
+            const circle = document.getElementById(`pin-${pinId}`);
+            if (!circle) return { x: 0, y: 0 };
+
+            const cx = parseFloat(circle.getAttribute('cx'));
+            const cy = parseFloat(circle.getAttribute('cy'));
+            const parentGroup = circle.closest('g');
+            const transform = parentGroup.getAttribute('transform');
+
+            let tx = 0, ty = 0;
+            if (transform) {
+                const match = transform.match(/translate\(([^,]+),\s*([^)]+)\)/);
+                if (match) {
+                    tx = parseFloat(match[1]);
+                    ty = parseFloat(match[2]);
+                }
+            }
+            return { x: cx + tx, y: cy + ty };
+        }
+
+        function renderWires() {
+            const layer = document.getElementById('wiresLayer');
+            layer.innerHTML = '';
+
+            wires.forEach(wire => {
+                const p1 = getPinCoordinates(wire.from);
+                const p2 = getPinCoordinates(wire.to);
+
+                // Yumuşak kavisli Bezier eğrisi (gerçekçi jumper kablo görünümü)
+                const midX = (p1.x + p2.x) / 2;
+                const midY = (p1.y + p2.y) / 2 + 28;
+                const d = `M ${p1.x} ${p1.y} Q ${midX} ${midY} ${p2.x} ${p2.y}`;
+
+                const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+                path.setAttribute("d", d);
+                path.setAttribute("fill", "none");
+                path.setAttribute("stroke", wire.color);
+                path.setAttribute("stroke-width", "4.5");
+                path.setAttribute("stroke-linecap", "round");
+                path.setAttribute("class", "wire-path");
+                path.setAttribute("title", "Sökmek için tıklayın");
+
+                path.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    removeWire(wire.id);
+                });
+
+                // Uç bağlantı noktaları
+                const dot1 = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+                dot1.setAttribute("cx", p1.x);
+                dot1.setAttribute("cy", p1.y);
+                dot1.setAttribute("r", "3.5");
+                dot1.setAttribute("fill", "#ffffff");
+
+                const dot2 = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+                dot2.setAttribute("cx", p2.x);
+                dot2.setAttribute("cy", p2.y);
+                dot2.setAttribute("r", "3.5");
+                dot2.setAttribute("fill", "#ffffff");
+
+                layer.appendChild(path);
+                layer.appendChild(dot1);
+                layer.appendChild(dot2);
+            });
+        }
+
+        /* =========================================================================
+           3. DONANIM BAĞLANTI DOĞRULAMA & HATA TESPİTİ
+           ========================================================================= */
+        function isConnected(pinA, pinB) {
+            return wires.some(w =>
+                (w.from === pinA && w.to === pinB) ||
+                (w.from === pinB && w.to === pinA)
+            );
+        }
+
+        function isConnectedToAnyGND(pin) {
+            return isConnected(pin, 'ARD_GND_TOP') || isConnected(pin, 'ARD_GND_BOT');
+        }
+
+        function evaluateHardwareState() {
+            const lm35Group = document.getElementById('lm35Component');
+            const overheatBadge = document.getElementById('overheatBadge');
+
+            // Hata Kontrolü 1: LM35 Ters Polarite Bağlantısı (5V <-> GND ters bağlanmışsa)
+            const isLm35Reversed = isConnected('LM35_VCC', 'ARD_GND_TOP') ||
+                                   isConnected('LM35_VCC', 'ARD_GND_BOT') ||
+                                   isConnected('LM35_GND', 'ARD_5V');
+
+            if (isLm35Reversed) {
+                lm35Group.classList.add('sensor-overheat');
+                overheatBadge.classList.remove('hidden');
+                showToast("Donanım Uyarısı: Ters Bağlantı!", "LM35 sıcaklık sensörünün 5V ve GND uçlarını ters bağladınız! Sensör aşırı ısınıyor. Kablolara tıklayıp düzeltin.", "🔥");
+            } else {
+                lm35Group.classList.remove('sensor-overheat');
+                overheatBadge.classList.add('hidden');
+            }
+
+            // Donanım değiştiğinde fan durumunu yeniden hesapla
+            updateActuators();
+        }
+
+        function checkFanHardwareReady() {
+            // Fan (+) -> D9 ve Fan (-) -> GND olmalı
+            return isConnected('FAN_VCC', 'ARD_D9') && isConnectedToAnyGND('FAN_GND');
+        }
+
+        function checkLm35HardwareReady() {
+            // LM35 VCC -> 5V, Vout -> A0, GND -> GND olmalı
+            return isConnected('LM35_VCC', 'ARD_5V') &&
+                   isConnected('LM35_OUT', 'ARD_A0') &&
+                   isConnectedToAnyGND('LM35_GND');
+        }
+
+        /* =========================================================================
+           4. KOD DERLEME, YÜKLEME VE SERİ PORT SİMÜLASYONU
+           ========================================================================= */
+        function handlePortChange() {
+            const port = document.getElementById('comPortSelect').value;
+            if (port === 'COM3') {
+                showToast("Port Bağlandı", "Arduino Uno (COM3) iletişime hazır.", "✅");
+            }
+        }
+
+        function compileAndUploadCode() {
+            const port = document.getElementById('comPortSelect').value;
+            const consoleEl = document.getElementById('compilerConsole');
+            const statusPill = document.getElementById('codeStatusPill');
+            const code = document.getElementById('codeEditor').value;
+
+            // Hata Kontrolü 2: COM Port Seçilmemişse avrdude hatası ver
+            if (port === 'NONE') {
+                statusPill.textContent = "Yükleme Hatası";
+                statusPill.className = "text-[10px] px-2 py-0.5 rounded bg-rose-500/20 text-rose-300";
+                consoleEl.innerHTML = `<span class="text-rose-400 font-bold">avrdude: stk500_getsync() attempt 1 of 10: not in sync: resp=0x00</span><br><span class="text-amber-300">↳ İpucu: Üst menüden COM3 portunu seçin!</span>`;
+                showToast("Yükleme Hatası (avrdude)", "Arduino portu seçilmedi! Üst menüden COM3 (Arduino Uno) seçeneğini seçin.", "⚠️");
+                return;
+            }
+
+            // Temel sözdizimi (parantez ve noktalı virgül) kontrolü
+            const openBraces = (code.match(/\{/g) || []).length;
+            const closeBraces = (code.match(/\}/g) || []).length;
+            if (openBraces !== closeBraces || !code.includes('setup') || !code.includes('loop')) {
+                statusPill.textContent = "Derleme Hatası";
+                statusPill.className = "text-[10px] px-2 py-0.5 rounded bg-rose-500/20 text-rose-300";
+                consoleEl.innerHTML = `<span class="text-rose-400">Derleme Hatası: Süslü parantez '{ }' eşleşmiyor veya setup()/loop() eksik.</span>`;
+                return;
+            }
+
+            // Kodu analiz et ve program davranışını belirle
+            statusPill.textContent = "Yükleniyor...";
+            statusPill.className = "text-[10px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-300";
+            consoleEl.innerHTML = `<span class="text-sky-300">Çizim derleniyor...</span>`;
+
+            setTimeout(() => {
+                // Serial.begin hızını yakala
+                const baudMatch = code.match(/Serial\.begin\s*\(\s*(\d+)\s*\)/);
+                serialBaudInCode = baudMatch ? parseInt(baudMatch[1]) : null;
+
+                // Program tipini belirle
+                const hasDigitalWrite9High = /digitalWrite\s*\(\s*9\s*,\s*HIGH\s*\)/.test(code);
+                const hasDigitalWrite9Low = /digitalWrite\s*\(\s*9\s*,\s*LOW\s*\)/.test(code);
+                const hasAnalogReadA0 = /analogRead\s*\(\s*A0\s*\)/.test(code);
+                const hasIfCondition = /if\s*\(/.test(code);
+                const hasElseBlock = /else\s*\{/.test(code) && hasDigitalWrite9Low;
+
+                if (hasIfCondition && hasAnalogReadA0 && hasDigitalWrite9High) {
+                    uploadedProgramType = hasElseBlock ? 'AUTO_FAN_FULL' : 'AUTO_FAN_NO_ELSE';
+                } else if (hasAnalogReadA0 && !hasDigitalWrite9High) {
+                    uploadedProgramType = 'READ_TEMP';
+                } else if (hasDigitalWrite9High) {
+                    uploadedProgramType = 'BLINK_FAN';
+                } else {
+                    uploadedProgramType = 'IDLE';
+                }
+
+                isCodeUploaded = true;
+                statusPill.textContent = "Yüklendi ✓";
+                statusPill.className = "text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300";
+                consoleEl.innerHTML = `<span class="text-emerald-400">✓ Yükleme tamamlandı. (924 bayt program alanı kullanıldı.)</span>`;
+
+                startProgramExecution();
+            }, 400);
+        }
+
+        function startProgramExecution() {
+            if (blinkInterval) clearInterval(blinkInterval);
+
+            if (uploadedProgramType === 'BLINK_FAN') {
+                // Kart 1: 3 saniye çalış, 3 saniye dur
+                let toggle = true;
+                setFanVisual(true);
+                blinkInterval = setInterval(() => {
+                    toggle = !toggle;
+                    setFanVisual(toggle);
+                }, 2500);
+            } else {
+                updateActuators();
+            }
+        }
+
+        function updateEnvironmentTemp(val) {
+            environmentTemp = parseFloat(val);
+            const badge = document.getElementById('tempDisplayBadge');
+            badge.textContent = `${environmentTemp.toFixed(1)} °C`;
+
+            if (environmentTemp > 28) {
+                badge.className = "font-mono text-sm font-bold px-2.5 py-0.5 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-500/40";
+            } else {
+                badge.className = "font-mono text-sm font-bold px-2.5 py-0.5 rounded-lg bg-sky-500/20 text-sky-300 border border-sky-500/30";
+            }
+
+            updateActuators();
+        }
+
+        function updateActuators() {
+            if (!isCodeUploaded) {
+                setFanVisual(false);
+                return;
+            }
+
+            if (uploadedProgramType === 'BLINK_FAN') {
+                // Blink interval yönetiyor, sadece donanım bağlı mı kontrol et
+                if (!checkFanHardwareReady()) setFanVisual(false);
+                return;
+            }
+
+            if (uploadedProgramType === 'AUTO_FAN_FULL') {
+                // Sıcaklık > 28 ise çalıştır, değilse durdur
+                const shouldRun = (environmentTemp > 28.0) && checkFanHardwareReady() && checkLm35HardwareReady();
+                setFanVisual(shouldRun);
+            } else if (uploadedProgramType === 'AUTO_FAN_NO_ELSE') {
+                // Else bloğu yoksa: 28 üstüne çıkınca çalışır ama altına inince durmaz!
+                if (environmentTemp > 28.0 && checkFanHardwareReady() && checkLm35HardwareReady()) {
+                    setFanVisual(true);
+                } else if (!checkFanHardwareReady()) {
+                    setFanVisual(false);
+                }
+            } else {
+                setFanVisual(false);
+            }
+        }
+
+        function setFanVisual(isRunning) {
+            const actualRun = isRunning && checkFanHardwareReady();
+            fanState = actualRun;
+            const spinner = document.getElementById('fanSpinner');
+
+            if (actualRun) {
+                spinner.classList.remove('fan-stopping');
+                spinner.classList.add('fan-spinning');
+            } else {
+                spinner.classList.remove('fan-spinning');
+                spinner.classList.add('fan-stopping');
+            }
+        }
+
+        /* =========================================================================
+           5. ANA SİMÜLASYON DÖNGÜSÜ (SERİ PORT VERİ AKIŞI)
+           ========================================================================= */
+        function startMainSimulationLoop() {
+            if (serialInterval) clearInterval(serialInterval);
+
+            serialInterval = setInterval(() => {
+                if (!isCodeUploaded || !serialBaudInCode) return;
+
+                // Sadece sıcaklık okuma veya otomasyon kodlarında seri veri üret
+                if (uploadedProgramType === 'READ_TEMP' || uploadedProgramType === 'AUTO_FAN_NO_ELSE' || uploadedProgramType === 'AUTO_FAN_FULL') {
+                    const selectedBaud = parseInt(document.getElementById('baudRateSelect').value);
+                    const serialBox = document.getElementById('serialOutput');
+
+                    // İlk mesajda placeholder temizle
+                    if (serialBox.querySelector('.italic')) {
+                        serialBox.innerHTML = '';
+                    }
+
+                    const line = document.createElement('div');
+
+                    // Hata Kontrolü 3: Baud Hızı Uyuşmazlığı
+                    if (selectedBaud !== serialBaudInCode) {
+                        line.className = "text-amber-400";
+                        line.textContent = "⸮⸮x⸮~#⸮@!⸮0x9F⸮?";
+                    } else if (!checkLm35HardwareReady()) {
+                        // Sensör bağlı değilse yüzen analog pin gürültüsü üret
+                        const noiseTemp = (Math.random() * 480).toFixed(2);
+                        line.className = "text-rose-400";
+                        line.textContent = `Sicaklik: ${noiseTemp} C (Sensör Bağlantısı Yok!)`;
+                    } else {
+                        line.className = "text-emerald-400";
+                        line.textContent = `Ortam Sicakligi: ${environmentTemp.toFixed(1)} C`;
+                    }
+
+                    serialBox.appendChild(line);
+                    serialBox.scrollTop = serialBox.scrollHeight;
+
+                    // Performans için en fazla 40 satır tut
+                    while (serialBox.children.length > 40) {
+                        serialBox.removeChild(serialBox.firstChild);
+                    }
+                }
+            }, 1100);
+        }
+
+        function clearSerialMonitor() {
+            document.getElementById('serialOutput').innerHTML = '<span class="text-slate-500 italic">Ekran temizlendi...</span>';
+        }
+
+        /* =========================================================================
+           6. HATA AVI MODU (BİÇİMLENDİRİCİ DEĞERLENDİRME / DEBUGGING TESTİ)
+           ========================================================================= */
+        function startBugHuntMode() {
+            // Kart 3'e geç
+            selectCard(3);
+
+            // Hatalı bir devre ve kod durumu enjekte et:
+            // Hata 1: LM35 sinyal kablosu A0 yerine yanlışlıkla A1'e takılmış!
+            // Hata 2: Kodda Serial.begin(9600) var ama Seri Port ekranı 115200 baud'da kalmış!
+            wires = [
+                { id: 'bh_1', from: 'FAN_VCC', to: 'ARD_D9', color: '#ef4444' },
+                { id: 'bh_2', from: 'FAN_GND', to: 'ARD_GND_TOP', color: '#64748b' },
+                { id: 'bh_3', from: 'LM35_VCC', to: 'ARD_5V', color: '#ef4444' },
+                { id: 'bh_4', from: 'LM35_OUT', to: 'ARD_A1', color: '#38bdf8' }, // Kasıtlı Hata 1 (A1 yerine A0 olmalı)
+                { id: 'bh_5', from: 'LM35_GND', to: 'ARD_GND_BOT', color: '#64748b' }
+            ];
+            renderWires();
+
+            // Kasıtlı Hata 2: Baud hızını boz
+            document.getElementById('baudRateSelect').value = "115200";
+
+            // Tam otomasyon kodunu yükle
+            document.getElementById('codeEditor').value = `void setup() {\n  pinMode(9, OUTPUT);\n  Serial.begin(9600);\n}\n\nvoid loop() {\n  int hamDeger = analogRead(A0);\n  float sicaklik = (hamDeger * 5.0 / 1024.0) * 100.0;\n  Serial.print("Sicaklik: ");\n  Serial.println(sicaklik);\n\n  if (sicaklik > 28.0) {\n    digitalWrite(9, HIGH);\n  } else {\n    digitalWrite(9, LOW);\n  }\n  delay(800);\n}`;
+            compileAndUploadCode();
+
+            // Hata Avı Geri Sayımını Başlat
+            isBugHuntActive = true;
+            bugHuntSeconds = 300;
+            document.getElementById('bugHuntBanner').classList.remove('hidden');
+            document.getElementById('bugHuntBanner').classList.add('flex');
+            document.getElementById('btnBugHunt').classList.add('hidden');
+
+            if (bugHuntTimerInterval) clearInterval(bugHuntTimerInterval);
+            bugHuntTimerInterval = setInterval(() => {
+                bugHuntSeconds--;
+                const mins = String(Math.floor(bugHuntSeconds / 60)).padStart(2, '0');
+                const secs = String(bugHuntSeconds % 60).padStart(2, '0');
+                document.getElementById('bugHuntTimer').textContent = `${mins}:${secs}`;
+
+                if (bugHuntSeconds <= 0) {
+                    clearInterval(bugHuntTimerInterval);
+                    showToast("Süre Doldu!", "Hata Avı süresi sona erdi. Tekrar deneyebilirsiniz.", "⏰");
+                }
+            }, 1000);
+
+            showToast(
+                "🔍 Hata Avı Başladı! (5 Dakika)",
+                "Sisteme 2 adet tipik donanım/yazılım hatası gizlendi. Seri Port Ekranını ve kablo bağlantılarını inceleyip sistemi çalışır hale getirin!",
+                "🕵️"
+            );
+        }
+
+        function checkBugHuntSuccess() {
+            const baudOk = document.getElementById('baudRateSelect').value === "9600";
+            const hardwareOk = checkFanHardwareReady() && checkLm35HardwareReady();
+            const codeOk = isCodeUploaded && uploadedProgramType === 'AUTO_FAN_FULL';
+
+            if (baudOk && hardwareOk && codeOk) {
+                clearInterval(bugHuntTimerInterval);
+                isBugHuntActive = false;
+                document.getElementById('bugHuntBanner').classList.add('hidden');
+                document.getElementById('bugHuntBanner').classList.remove('flex');
+                document.getElementById('btnBugHunt').classList.remove('hidden');
+
+                showToast(
+                    "🎉 Tebrikler! Tüm Hataları Çözdünüz!",
+                    "A1 pinindeki yanlış sensör bağlantısını A0'a aldınız ve Seri Port baud hızını 9600 olarak düzelttiniz. Sistem kusursuz çalışıyor!",
+                    "🏆"
+                );
+            } else {
+                let missing = [];
+                if (!hardwareOk) missing.push("Kablo bağlantılarında hala hata var (LM35 Vout pinini kontrol et)");
+                if (!baudOk) missing.push("Seri Port Ekranı baud hızı kodla uyuşmuyor");
+                if (!codeOk) missing.push("Kodun güncel halini yüklemeyi unutmayın");
+
+                showToast("Henüz Tamamlanmadı", missing.join(" • "), "🔎");
+            }
+        }
+
+        /* =========================================================================
+           7. BİLDİRİM MESAJ KUTUSU YÖNETİMİ
+           ========================================================================= */
+        let toastTimeout = null;
+        function showToast(title, message, icon = "💡") {
+            const toast = document.getElementById('toastNotification');
+            document.getElementById('toastTitle').textContent = title;
+            document.getElementById('toastMessage').textContent = message;
+            document.getElementById('toastIcon').textContent = icon;
+
+            toast.classList.remove('hidden');
+            if (toastTimeout) clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                toast.classList.add('hidden');
+            }, 6000);
+        }
+
+        function hideToast() {
+            document.getElementById('toastNotification').classList.add('hidden');
+        }
+    </script>
+</body>
+</html>
