@@ -1,0 +1,3070 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Çizgi İzleyen Robot - Elektronik Bağlantı & Kod Simülasyonu</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #0f172a;
+      color: #f8fafc;
+      margin: 0;
+      overflow-x: hidden;
+    }
+    .code-font { font-family: 'JetBrains Mono', monospace; }
+
+    /* Workbench Grid Pattern */
+    .workbench-bg {
+      background-color: #162032;
+      background-image:
+        linear-gradient(to right, rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(148, 163, 184, 0.08) 1px, transparent 1px);
+      background-size: 24px 24px;
+    }
+
+    /* Pin hover & pulse animations */
+    .pin-node {
+      cursor: pointer;
+    }
+    .pin-node circle {
+      transition: r 0.15s ease, stroke-width 0.15s ease, filter 0.15s ease;
+    }
+    .pin-node:hover circle {
+      r: 7.5px;
+      stroke: #facc15;
+      stroke-width: 2.5px;
+      filter: drop-shadow(0 0 6px rgba(250, 204, 21, 0.95));
+    }
+    .pin-selected circle {
+      r: 8.5px;
+      stroke: #38bdf8 !important;
+      stroke-width: 3px !important;
+      animation: pulsePin 0.9s infinite;
+    }
+    @keyframes pulsePin {
+      0%, 100% { filter: drop-shadow(0 0 4px #38bdf8); }
+      50% { filter: drop-shadow(0 0 12px #38bdf8); }
+    }
+
+    /* Wire hover highlight */
+    .wire-path {
+      cursor: pointer;
+      transition: stroke-width 0.15s ease, opacity 0.15s ease;
+    }
+    .wire-path:hover {
+      stroke-width: 6.5px !important;
+      filter: drop-shadow(0 0 6px rgba(255,255,255,0.6));
+    }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #1e293b; }
+    ::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #64748b; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- TOP NAVIGATION / SCREEN SWITCHER -->
+  <header class="bg-slate-900 border-b border-slate-800 px-4 py-3 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-30">
+    <div class="flex items-center gap-3">
+      <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400 to-orange-600 flex items-center justify-center text-slate-950 font-bold text-xl shadow-lg">
+        🤖
+      </div>
+      <div>
+        <h1 class="text-base sm:text-lg font-bold text-white leading-tight">Çizgi İzleyen Robot Atölyesi</h1>
+        <p class="text-xs text-slate-400">QTR-8A • Arduino Nano • L298N • 11.1V LiPo Devre & Kod Simülatörü</p>
+      </div>
+    </div>
+
+    <!-- Screen Switcher Tabs (Devre Kurma / Kod Yazma & Yükleme / Pist Testi) -->
+    <div class="flex items-center gap-1 sm:gap-2 text-xs font-medium bg-slate-800/80 p-1.5 rounded-xl border border-slate-700/60 overflow-x-auto max-w-full">
+      <button onclick="switchMainScreen('circuit')" id="nav-screen-circuit" class="px-3 py-1.5 rounded-lg bg-sky-500/20 text-sky-300 border border-sky-500/40 whitespace-nowrap font-semibold transition flex items-center gap-1.5">
+        <span>1. Devre Kurulumu</span>
+        <span id="step-2-dot" class="w-2 h-2 rounded-full bg-slate-500"></span>
+      </button>
+      <span class="text-slate-600">→</span>
+      <button onclick="switchMainScreen('coding')" id="nav-screen-coding" class="px-3 py-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-700/60 whitespace-nowrap font-semibold transition flex items-center gap-1.5">
+        <span>2. Kod Yazma & Yükleme</span>
+        <span id="step-3-dot" class="w-2 h-2 rounded-full bg-slate-500"></span>
+      </button>
+      <span class="text-slate-600">→</span>
+      <button onclick="switchMainScreen('track')" id="nav-screen-track" class="px-3 py-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-700/60 whitespace-nowrap font-semibold transition flex items-center gap-1.5">
+        <span>3. Pist Testi</span>
+        <span id="step-4-dot" class="w-2 h-2 rounded-full bg-slate-500"></span>
+      </button>
+    </div>
+
+    <!-- Quick Action Buttons -->
+    <div class="flex items-center gap-2">
+      <button onclick="openPinoutModal()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700 transition">
+        📋 Pin Şeması
+      </button>
+      <button onclick="switchMainScreen('track')" id="btn-open-track" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-md transition flex items-center gap-1.5">
+        <span>🏁 Pisti Test Et</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ======================================================================= -->
+  <!-- SCREEN 1: CIRCUIT WORKBENCH (DEVRE KURULUMU EKRANI)                     -->
+  <!-- ======================================================================= -->
+  <main id="screen-circuit" class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-0">
+
+    <!-- LEFT / CENTER: INTERACTIVE CIRCUIT WORKBENCH (8 cols on lg) -->
+    <section class="lg:col-span-8 flex flex-col border-b lg:border-b-0 lg:border-r border-slate-800">
+
+      <!-- Workbench Toolbar -->
+      <div class="bg-slate-900/90 px-4 py-2.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+        <!-- Wire Color Picker -->
+        <div class="flex items-center gap-2">
+          <span class="text-xs text-slate-400 font-medium">Kablo Rengi:</span>
+          <div class="flex items-center gap-1.5" id="color-palette">
+            <button data-color="#ef4444" title="Kırmızı (+ Güç)" class="color-btn w-6 h-6 rounded-full bg-red-500 ring-2 ring-white scale-110 transition"></button>
+            <button data-color="#1e293b" title="Siyah (GND / Şase)" class="color-btn w-6 h-6 rounded-full bg-slate-900 border-2 border-slate-500 transition"></button>
+            <button data-color="#eab308" title="Sarı (Sinyal)" class="color-btn w-6 h-6 rounded-full bg-yellow-500 transition"></button>
+            <button data-color="#22c55e" title="Yeşil (Sinyal)" class="color-btn w-6 h-6 rounded-full bg-green-500 transition"></button>
+            <button data-color="#3b82f6" title="Mavi (Sinyal)" class="color-btn w-6 h-6 rounded-full bg-blue-500 transition"></button>
+            <button data-color="#f97316" title="Turuncu (PWM / Motor)" class="color-btn w-6 h-6 rounded-full bg-orange-500 transition"></button>
+          </div>
+        </div>
+
+        <!-- Circuit Controls -->
+        <div class="flex flex-wrap items-center gap-2">
+          <button onclick="toggleUsbCable()" id="btn-usb" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-600 transition flex items-center gap-1.5">
+            <span id="usb-indicator" class="w-2 h-2 rounded-full bg-rose-500"></span>
+            <span id="usb-btn-text">USB Kablosunu Tak</span>
+          </button>
+
+          <button onclick="validateCircuit(true)" class="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold shadow transition flex items-center gap-1">
+            <span>🔍 Devreyi Kontrol Et</span>
+          </button>
+
+          <button id="btn-auto-wire" onclick="autoWireCorrectCircuit()" class="hidden px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-xs font-medium transition" title="Öğretmen / Örnek Çözüm">
+            ✨ Otomatik Bağla
+          </button>
+
+          <button onclick="clearAllWires()" class="px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 text-xs font-medium transition">
+            🗑️ Temizle
+          </button>
+        </div>
+      </div>
+
+      <!-- Interactive Pin Status Banner -->
+      <div class="bg-slate-800/60 px-4 py-1.5 border-b border-slate-800 flex items-center justify-between text-xs">
+        <div id="selection-status" class="text-slate-300">
+          💡 <span class="font-medium text-sky-300">İpucu:</span> Bağlantı yapmak için bir komponentin pinine tıklayın, ardından hedef pine tıklayın. Silmek için kablonun üzerine tıklayın.
+        </div>
+        <div class="text-slate-400 font-mono hidden sm:block" id="wire-counter">Kablo: 0</div>
+      </div>
+
+      <!-- Minimalist Step-by-Step Wiring Guide -->
+      <div class="bg-slate-900/95 px-4 py-2 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="flex items-center gap-2 min-w-0">
+          <span id="guide-step-pill" class="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono text-[11px] font-bold shrink-0">
+            Adım 1/25
+          </span>
+          <span id="guide-step-text" class="text-slate-200 truncate">
+            LiPo <strong>BAT+</strong> → Güç Anahtarı <strong>GİRİŞ</strong> pinine bağlayın.
+          </span>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <span id="guide-progress-text" class="text-[11px] font-mono text-slate-400 mr-1">0/25</span>
+          <button onclick="prevGuideStep()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[11px]">‹</button>
+          <button onclick="nextGuideStep()" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[11px]">›</button>
+        </div>
+      </div>
+
+      <!-- SVG Circuit Canvas Container -->
+      <div class="relative flex-1 workbench-bg overflow-auto min-h-[540px] flex items-center justify-center p-2" id="canvas-wrapper">
+        <!-- Floating Tooltip -->
+        <div id="pin-tooltip" class="hidden pointer-events-none fixed z-50 bg-slate-950/95 text-white text-xs px-2.5 py-1.5 rounded-lg border border-slate-700 shadow-xl">
+          <div class="font-bold text-amber-400" id="tooltip-title">Pin</div>
+          <div class="text-slate-300 text-[11px]" id="tooltip-desc">Açıklama</div>
+        </div>
+
+        <!-- SVG Board (1050 x 650 coordinate space, responsive scaling) -->
+        <svg id="circuit-svg" viewBox="0 0 1050 650" class="w-full h-auto max-w-[1050px] select-none drop-shadow-2xl">
+          <defs>
+            <linearGradient id="pcbBlue" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#1d4ed8"/>
+              <stop offset="100%" stop-color="#1e3a8a"/>
+            </linearGradient>
+            <linearGradient id="pcbRed" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#dc2626"/>
+              <stop offset="100%" stop-color="#991b1b"/>
+            </linearGradient>
+            <linearGradient id="pcbDark" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#1e293b"/>
+              <stop offset="100%" stop-color="#0f172a"/>
+            </linearGradient>
+            <linearGradient id="motorYellow" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#facc15"/>
+              <stop offset="100%" stop-color="#ca8a04"/>
+            </linearGradient>
+            <linearGradient id="lipoSilver" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#475569"/>
+              <stop offset="100%" stop-color="#1e293b"/>
+            </linearGradient>
+          </defs>
+
+          <!-- LAYER 1: COMPONENTS -->
+          <g id="components-layer">
+
+            <!-- 1. USB CABLE -->
+            <g id="usb-cable-group" opacity="0.25" class="transition-opacity duration-300">
+              <path d="M 320 0 L 320 62" stroke="#94a3b8" stroke-width="14" stroke-linecap="round"/>
+              <path d="M 320 0 L 320 62" stroke="#cbd5e1" stroke-width="6" stroke-dasharray="6,4"/>
+              <rect x="304" y="45" width="32" height="26" rx="4" fill="#64748b" stroke="#334155" stroke-width="2"/>
+              <text x="344" y="32" fill="#94a3b8" font-size="11" font-weight="600" id="usb-status-label">USB Bağlı Değil</text>
+            </g>
+
+            <!-- 2. ARDUINO NANO -->
+            <g id="comp-nano" transform="translate(210, 70)">
+              <rect x="0" y="0" width="220" height="305" rx="12" fill="url(#pcbBlue)" stroke="#60a5fa" stroke-width="2"/>
+              <rect x="85" y="-8" width="50" height="34" rx="4" fill="#94a3b8" stroke="#475569" stroke-width="2"/>
+              <g transform="translate(110, 145) rotate(45)">
+                <rect x="-26" y="-26" width="52" height="52" rx="4" fill="#0f172a" stroke="#334155" stroke-width="1.5"/>
+                <text x="0" y="-3" fill="#94a3b8" font-size="8" text-anchor="middle" font-family="monospace">ATMEGA</text>
+                <text x="0" y="8" fill="#94a3b8" font-size="8" text-anchor="middle" font-family="monospace">328P</text>
+              </g>
+              <rect x="96" y="215" width="28" height="22" rx="4" fill="#cbd5e1" stroke="#64748b"/>
+              <circle cx="110" cy="226" r="6" fill="#ef4444"/>
+              <circle cx="80" cy="255" r="4" fill="#1e293b" id="nano-pwr-led"/>
+              <text x="80" y="268" fill="#bfdbfe" font-size="8" text-anchor="middle">PWR</text>
+              <circle cx="140" cy="255" r="4" fill="#1e293b" id="nano-tx-led"/>
+              <text x="140" y="268" fill="#bfdbfe" font-size="8" text-anchor="middle">TX/RX</text>
+              <text x="110" y="52" fill="#ffffff" font-size="14" font-weight="700" text-anchor="middle">ARDUINO NANO</text>
+              <text x="110" y="67" fill="#93c5fd" font-size="10" text-anchor="middle">Mikrodenetleyici Kartı</text>
+            </g>
+
+            <!-- 3. QTR-8A INFRARED SENSOR ARRAY -->
+            <g id="comp-qtr" transform="translate(40, 460)">
+              <rect x="0" y="0" width="380" height="145" rx="12" fill="url(#pcbDark)" stroke="#64748b" stroke-width="2"/>
+              <text x="190" y="24" fill="#f8fafc" font-size="14" font-weight="700" text-anchor="middle">QTR-8A ÇİZGİ SENSÖR DİZİSİ</text>
+              <text x="190" y="40" fill="#94a3b8" font-size="10" text-anchor="middle">8 Kanallı Analog Kızılötesi Sensör (D1 - D8 → A0 - A7)</text>
+              <g transform="translate(26, 98)">
+                <rect x="0" y="0" width="328" height="32" rx="6" fill="#090d16" stroke="#334155"/>
+                <g transform="translate(20, 16)">
+                  <circle cx="0" cy="0" r="8" fill="#312e81" stroke="#6366f1"/><text x="0" y="22" fill="#94a3b8" font-size="9" text-anchor="middle">S1</text>
+                  <circle cx="41" cy="0" r="8" fill="#312e81" stroke="#6366f1"/><text x="41" y="22" fill="#94a3b8" font-size="9" text-anchor="middle">S2</text>
+                  <circle cx="82" cy="0" r="8" fill="#312e81" stroke="#6366f1"/><text x="82" y="22" fill="#94a3b8" font-size="9" text-anchor="middle">S3</text>
+                  <circle cx="123" cy="0" r="8" fill="#312e81" stroke="#6366f1"/><text x="123" y="22" fill="#94a3b8" font-size="9" text-anchor="middle">S4</text>
+                  <circle cx="164" cy="0" r="8" fill="#312e81" stroke="#6366f1"/><text x="164" y="22" fill="#94a3b8" font-size="9" text-anchor="middle">S5</text>
+                  <circle cx="205" cy="0" r="8" fill="#312e81" stroke="#6366f1"/><text x="205" y="22" fill="#94a3b8" font-size="9" text-anchor="middle">S6</text>
+                  <circle cx="246" cy="0" r="8" fill="#312e81" stroke="#6366f1"/><text x="246" y="22" fill="#94a3b8" font-size="9" text-anchor="middle">S7</text>
+                  <circle cx="287" cy="0" r="8" fill="#312e81" stroke="#6366f1"/><text x="287" y="22" fill="#94a3b8" font-size="9" text-anchor="middle">S8</text>
+                </g>
+              </g>
+            </g>
+
+            <!-- 3B. MZ80 INFRARED DISTANCE SENSOR -->
+            <g id="comp-mz80" transform="translate(25, 245)">
+              <rect x="0" y="0" width="140" height="130" rx="12" fill="#1e293b" stroke="#f59e0b" stroke-width="2"/>
+              <circle cx="70" cy="42" r="22" fill="#090d16" stroke="#fbbf24" stroke-width="2.5"/>
+              <circle cx="70" cy="42" r="11" fill="#7c2d12" stroke="#f97316" stroke-width="1.5"/>
+              <text x="70" y="78" fill="#fef08a" font-size="12" font-weight="700" text-anchor="middle">MZ80 SENSÖR</text>
+              <text x="70" y="92" fill="#94a3b8" font-size="9" text-anchor="middle">Mesafe / Engel (D2)</text>
+            </g>
+
+            <!-- 4. L298N MOTOR DRIVER MODULE -->
+            <g id="comp-l298n" transform="translate(540, 130)">
+              <rect x="0" y="0" width="250" height="250" rx="14" fill="url(#pcbRed)" stroke="#f87171" stroke-width="2"/>
+              <rect x="75" y="55" width="100" height="85" rx="6" fill="#0f172a" stroke="#475569" stroke-width="2"/>
+              <line x1="92" y1="55" x2="92" y2="140" stroke="#334155" stroke-width="3"/>
+              <line x1="112" y1="55" x2="112" y2="140" stroke="#334155" stroke-width="3"/>
+              <line x1="132" y1="55" x2="132" y2="140" stroke="#334155" stroke-width="3"/>
+              <line x1="152" y1="55" x2="152" y2="140" stroke="#334155" stroke-width="3"/>
+              <text x="125" y="26" fill="#ffffff" font-size="14" font-weight="700" text-anchor="middle">L298N MOTOR SÜRÜCÜ</text>
+              <text x="125" y="42" fill="#fecaca" font-size="10" text-anchor="middle">Çift H-Köprüsü Sürücü Kartı</text>
+              <circle cx="125" cy="158" r="5" fill="#1e293b" id="l298n-pwr-led"/>
+              <text x="125" y="172" fill="#fecaca" font-size="9" text-anchor="middle">5V/12V LED</text>
+            </g>
+
+            <!-- 5. LEFT YELLOW TT MOTOR -->
+            <g id="comp-motor-left" transform="translate(855, 45)">
+              <rect x="25" y="15" width="135" height="80" rx="12" fill="url(#motorYellow)" stroke="#fef08a" stroke-width="2"/>
+              <circle cx="125" cy="55" r="14" fill="#f8fafc" stroke="#94a3b8" stroke-width="2"/>
+              <rect x="118" y="51" width="14" height="8" fill="#cbd5e1"/>
+              <text x="72" y="48" fill="#422006" font-size="12" font-weight="800" text-anchor="middle">SOL MOTOR</text>
+              <text x="72" y="64" fill="#713f12" font-size="10" font-weight="600" text-anchor="middle">Sarı L Redüktörlü</text>
+            </g>
+
+            <!-- 6. RIGHT YELLOW TT MOTOR -->
+            <g id="comp-motor-right" transform="translate(855, 195)">
+              <rect x="25" y="15" width="135" height="80" rx="12" fill="url(#motorYellow)" stroke="#fef08a" stroke-width="2"/>
+              <circle cx="125" cy="55" r="14" fill="#f8fafc" stroke="#94a3b8" stroke-width="2"/>
+              <rect x="118" y="51" width="14" height="8" fill="#cbd5e1"/>
+              <text x="72" y="48" fill="#422006" font-size="12" font-weight="800" text-anchor="middle">SAĞ MOTOR</text>
+              <text x="72" y="64" fill="#713f12" font-size="10" font-weight="600" text-anchor="middle">Sarı L Redüktörlü</text>
+            </g>
+
+            <!-- 7. POWER SWITCH -->
+            <g id="comp-switch" transform="translate(505, 475)">
+              <rect x="0" y="0" width="150" height="115" rx="12" fill="#1e293b" stroke="#64748b" stroke-width="2"/>
+              <text x="75" y="22" fill="#f8fafc" font-size="12" font-weight="700" text-anchor="middle">GÜÇ ANAHTARI</text>
+              <g id="switch-toggle-btn" onclick="togglePowerSwitch()" class="cursor-pointer">
+                <rect x="42" y="34" width="66" height="36" rx="8" fill="#0f172a" stroke="#94a3b8" stroke-width="2"/>
+                <rect id="switch-knob" x="46" y="38" width="28" height="28" rx="6" fill="#ef4444" class="transition-all duration-200"/>
+                <text x="75" y="84" fill="#fbbf24" font-size="10" font-weight="700" text-anchor="middle" id="switch-state-text">DURUM: KAPALI (OFF)</text>
+              </g>
+            </g>
+
+            <!-- 8. 11.1V LIPO BATTERY -->
+            <g id="comp-lipo" transform="translate(720, 445)">
+              <rect x="0" y="0" width="290" height="155" rx="14" fill="url(#lipoSilver)" stroke="#94a3b8" stroke-width="2"/>
+              <rect x="18" y="18" width="254" height="36" rx="6" fill="#eab308"/>
+              <text x="145" y="41" fill="#0f172a" font-size="14" font-weight="800" text-anchor="middle">⚡ 11.1V 3S LiPo PİL</text>
+              <text x="145" y="75" fill="#e2e8f0" font-size="11" font-weight="600" text-anchor="middle">2200mAh 30C Yüksek Akım Batarya</text>
+              <text x="145" y="93" fill="#94a3b8" font-size="10" text-anchor="middle">⚠️ + ve - uçları doğrudan birleştirmeyin!</text>
+            </g>
+
+          </g>
+
+          <!-- LAYER 2: WIRES -->
+          <g id="wires-layer"></g>
+
+          <!-- LAYER 3: INTERACTIVE PINS & LABELS -->
+          <g id="pins-layer"></g>
+        </svg>
+      </div>
+    </section>
+
+    <!-- RIGHT PANEL: CIRCUIT DIAGNOSTICS & NEXT STEP -->
+    <aside class="lg:col-span-4 bg-slate-900 flex flex-col justify-between p-4 gap-4">
+      <div class="space-y-4">
+        <!-- 1. CIRCUIT DIAGNOSTICS / FEEDBACK CONSOLE -->
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <h2 class="text-sm font-bold text-white flex items-center gap-2">
+              <span>🩺 Devre Kontrol ve Uyarı Paneli</span>
+            </h2>
+            <span id="circuit-badge" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700">
+              Kontrol Bekleniyor
+            </span>
+          </div>
+
+          <div id="diagnostics-box" class="bg-slate-950 rounded-xl p-3.5 border border-slate-800 max-h-[340px] overflow-y-auto space-y-2 text-xs">
+            <div class="text-slate-400 leading-relaxed">
+              Öğrenciler kabloları bağladıktan sonra <strong class="text-sky-400">"Devreyi Kontrol Et"</strong> butonuna basarak eksik veya hatalı bağlantıları görebilir.
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. QUICK HARDWARE CHECKLIST -->
+        <div class="bg-slate-950/90 rounded-xl p-3.5 border border-slate-800 text-xs space-y-2">
+          <div class="font-bold text-amber-400 flex items-center justify-between">
+            <span>⚡ Donanım Hazırlık Özeti</span>
+            <button onclick="openPinoutModal()" class="text-[11px] text-sky-400 hover:underline">Tam Tabloyu Aç</button>
+          </div>
+          <ul class="space-y-1 text-slate-300 text-[11px]">
+            <li>• <strong>Güç Hattı:</strong> LiPo (+) → Anahtar → L298N 12V &amp; Nano VIN</li>
+            <li>• <strong>Ortak Şase:</strong> LiPo (-) → L298N GND &amp; Nano GND</li>
+            <li>• <strong>QTR-8A Sensör:</strong> D1..D8 → A0..A7 (VCC→5V, GND→GND)</li>
+            <li>• <strong>MZ80 Sensör:</strong> OUT → D2 (VCC→5V, GND→GND)</li>
+            <li>• <strong>L298N Motor Sürücü:</strong> LNA→D5, LNB→D6, INT1..4→D7..D10</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- STEP NAVIGATION CARD TO SCREEN 2 -->
+      <div class="bg-gradient-to-br from-slate-800 to-slate-900 rounded-xl p-4 border border-sky-500/30 space-y-2.5">
+        <div class="text-xs font-bold text-white">Devre bağlantısını tamamladınız mı?</div>
+        <p class="text-[11px] text-slate-300 leading-relaxed">
+          2. ekranda robotun kodunu satır satır açıklamalarıyla okuyup kendi klavyenizle yazma alıştırması yapabilir ve Arduino Nano'ya yükleyebilirsiniz.
+        </p>
+        <button onclick="switchMainScreen('coding')" class="w-full py-2.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-semibold text-xs shadow-lg transition flex items-center justify-center gap-2">
+          <span>2. Ekrana Geç: Kod Yazma &amp; Yükleme →</span>
+        </button>
+      </div>
+    </aside>
+  </main>
+
+  <!-- ======================================================================= -->
+  <!-- SCREEN 2: STEP-BY-STEP TYPING PRACTICE & ARDUINO IDE UPLOADER           -->
+  <!-- ======================================================================= -->
+  <section id="screen-coding" class="hidden flex-1 grid grid-cols-1 lg:grid-cols-12 gap-0">
+
+    <!-- LEFT: STUDENT CONTINUOUS CODE EDITOR + COMPLETED TASKS (7 cols on lg) -->
+    <div class="lg:col-span-7 flex flex-col border-b lg:border-b-0 lg:border-r border-slate-800 bg-slate-950/60 p-4 space-y-3">
+
+      <!-- Editor Header -->
+      <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-900 p-3 rounded-xl border border-slate-800">
+        <div>
+          <h2 class="text-sm font-bold text-white flex items-center gap-2">
+            <span>⌨️ Öğrenci Kod Editörü (Tek Sayfa - Alt Alta)</span>
+            <span class="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40 text-[10px] font-semibold">
+              🚫 Kopyala / Yapıştır Kapalı
+            </span>
+          </h2>
+          <p class="text-[11px] text-slate-400 mt-0.5">
+            Sağ paneldeki aktif adımı okuyup aşağıdaki tek sayfada alt alta yazmaya devam edin. Tüm 12 adım tamamlandıktan sonra parametreleri veya kod satırlarını özgürce değiştirebilirsiniz.
+          </p>
+        </div>
+        <div class="flex items-center gap-2">
+          <span id="typing-progress-pct" class="font-mono text-xs px-2.5 py-1 rounded-lg bg-sky-500/20 text-sky-300 border border-sky-500/40 font-bold">
+            Aktif Adım: %0
+          </span>
+          <button onclick="resetAllTypingProgress()" class="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 text-[11px] font-medium transition">
+            🔄 Sıfırla
+          </button>
+        </div>
+      </div>
+
+      <!-- Single Continuous Student Code Area -->
+      <div class="flex-1 bg-slate-900 rounded-xl border-2 border-slate-700 focus-within:border-sky-500 p-3 flex flex-col min-h-[280px] transition">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-bold text-white">📄 cizgi_izleyen_robot.ino</span>
+            <span id="typing-match-status" class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-800 text-slate-400 border border-slate-700">
+              Adım 1 yazılmayı bekliyor...
+            </span>
+          </div>
+          <span class="text-[11px] font-mono text-slate-400" id="active-step-indicator">Adım 1 / 12</span>
+        </div>
+
+        <textarea
+          id="student-typing-area"
+          spellcheck="false"
+          autocomplete="off"
+          autocorrect="off"
+          autocapitalize="off"
+          placeholder="Sağ taraftaki 1. adım kodunu buraya yazarak başlayın. Her adımı bitirdiğinizde Enter ile alt satıra geçip sonraki adımı yazmaya devam edin..."
+          class="flex-1 w-full bg-slate-950 rounded-lg border border-slate-800 p-3 code-font text-xs text-slate-100 leading-relaxed focus:outline-none resize-none min-h-[220px]"
+        ></textarea>
+
+        <div class="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div class="text-[11px] text-slate-400">
+            💡 12 adımı bitirdikten sonra <code class="text-amber-300">kp</code>, <code class="text-amber-300">tabanHiz</code>, <code class="text-amber-300">aramaHizi</code> gibi değerleri veya istediğiniz kod satırlarını değiştirip tekrar yükleyebilirsiniz.
+          </div>
+          <button onclick="verifyCurrentTypingStep()" id="btn-verify-typing" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow transition">
+            ✓ Aktif Adımı Kontrol Et
+          </button>
+        </div>
+      </div>
+
+      <!-- Completed Tasks Checklist Area (Görev Tamamlandı Alanı) -->
+      <div class="bg-slate-900 rounded-xl border border-slate-800 p-3 space-y-2">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-bold text-emerald-400 flex items-center gap-1.5">
+            <span>✅ Tamamlanan Görevler &amp; Alt Bölümler</span>
+          </h3>
+          <span id="written-sections-badge" class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-slate-800 text-amber-300 border border-slate-700">
+            0 / 12 Görev Tamamlandı
+          </span>
+        </div>
+        <div id="written-sections-checklist" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-1.5 text-[11px] max-h-[155px] overflow-y-auto pr-1">
+          <!-- Populated dynamically -->
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT: PROGRESSIVE SUB-MODULES + DETAILED EXPLANATION + ARDUINO UPLOADER (5 cols on lg) -->
+    <aside class="lg:col-span-5 bg-slate-900 flex flex-col justify-between p-4 space-y-3 overflow-y-auto">
+      <div class="space-y-3">
+        <!-- Progressive Sub-Lessons Header -->
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-bold text-white flex items-center gap-2">
+            <span>🧩 Adım Adım Kod Rehberi</span>
+          </h2>
+          <span id="coding-step-badge" class="px-2.5 py-0.5 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono text-[11px] font-bold">
+            Adım 1 / 12
+          </span>
+        </div>
+
+        <!-- Unlocked / Current Sub-Lesson Card -->
+        <div class="bg-slate-950 rounded-xl border border-sky-500/40 p-3 space-y-2.5 select-none" oncopy="return false;" oncut="return false;" oncontextmenu="return false;">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-bold text-sky-400" id="lesson-title">1. QTR-8A Sensör Dizisi Pinleri</span>
+            <span class="text-[10px] px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 shrink-0">Yazılacak Kod</span>
+          </div>
+
+          <pre id="lesson-reference-code" class="code-font text-[11.5px] text-emerald-300 bg-slate-900 p-2.5 rounded-lg border border-slate-800 overflow-x-auto leading-relaxed whitespace-pre"></pre>
+
+          <!-- Detailed Pedagogical Explanation -->
+          <div class="bg-slate-900/90 rounded-lg border border-amber-500/30 p-2.5 space-y-1.5 max-h-[210px] overflow-y-auto">
+            <div class="text-[11px] font-bold text-amber-400 flex items-center gap-1.5">
+              <span>📖 Detaylı Satır Açıklaması &amp; Görev Mantığı</span>
+            </div>
+            <div id="lesson-explanation" class="text-[11px] text-slate-300 space-y-1.5 leading-relaxed">
+              <!-- Populated dynamically -->
+            </div>
+          </div>
+        </div>
+
+        <!-- All Completed Status Banner (Shown when 12/12 finished) -->
+        <div id="all-tasks-done-banner" class="hidden p-3 rounded-xl bg-emerald-950/70 border border-emerald-500/50 text-emerald-200 text-xs space-y-1">
+          <div class="font-bold text-emerald-300">🏆 Tüm 12 Alt Görev Tamamlandı — Serbest Düzenleme Açık!</div>
+          <p class="text-[11px] text-emerald-100/90">
+            Pistte robot yalpaladığında veya çizgiden çıktığında editördeki <code class="text-amber-300">kp</code>, <code class="text-amber-300">tabanHiz</code>, <code class="text-amber-300">aramaHizi</code> değerlerini ya da istediğiniz kod satırlarını değiştirip <strong>"Yazdığım Kodu Karta Yükle"</strong> butonuna basabilirsiniz.
+          </p>
+        </div>
+
+        <!-- Arduino IDE Port & Upload Section -->
+        <div class="bg-slate-950 rounded-xl border border-slate-800 p-3 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-white flex items-center gap-1.5">
+              <span class="text-teal-400">∞</span> Arduino IDE - Port Seçimi &amp; Karta Yükleme
+            </span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">Kart (Board)</label>
+              <select id="board-select" class="w-full bg-slate-900 text-slate-200 text-xs rounded-lg px-2.5 py-1.5 border border-slate-700 focus:outline-none focus:border-sky-500">
+                <option value="nano">Arduino Nano (ATmega328P)</option>
+                <option value="uno">Arduino Uno</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[10px] uppercase tracking-wider text-slate-400 mb-1">Port Seçimi</label>
+              <select id="port-select" onchange="onPortChange()" class="w-full bg-slate-900 text-slate-200 text-xs rounded-lg px-2.5 py-1.5 border border-slate-700 focus:outline-none focus:border-sky-500">
+                <option value="">Port Seçiniz...</option>
+                <option value="COM3">COM3 (Arduino Nano)</option>
+                <option value="COM4">COM4 (USB Serial)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <button onclick="toggleUsbCable()" id="btn-usb-coding" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-600 transition flex items-center gap-1.5 shrink-0">
+              <span id="usb-indicator-coding" class="w-2 h-2 rounded-full bg-rose-500"></span>
+              <span id="usb-btn-text-coding">USB Tak</span>
+            </button>
+            <button onclick="uploadCodeToBoard()" id="btn-upload" class="flex-1 py-2 px-4 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-semibold text-xs shadow-lg transition flex items-center justify-center gap-2">
+              <span>➡️ Yazdığım Kodu Karta Yükle</span>
+            </button>
+          </div>
+
+          <!-- Progress Bar -->
+          <div id="upload-progress-wrap" class="hidden">
+            <div class="flex justify-between text-[11px] text-teal-300 mb-1">
+              <span id="upload-stage-text">Derleniyor...</span>
+              <span id="upload-percent">0%</span>
+            </div>
+            <div class="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
+              <div id="upload-progress-bar" class="bg-teal-400 h-2 rounded-full transition-all duration-150" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <!-- IDE Console Output -->
+          <div id="ide-console" class="bg-black text-slate-300 code-font text-[11px] p-2.5 rounded-xl border border-slate-800 h-28 overflow-y-auto leading-relaxed">
+            <span class="text-slate-500">// 12 alt bölümü soldaki editöre alt alta yazıp tamamlayın, ardından port seçip yükleyin.</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Next Step Button to Screen 3 -->
+      <button onclick="switchMainScreen('track')" class="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs shadow-lg transition flex items-center justify-center gap-2">
+        <span>3. Ekrana Geç: Pist Testi &amp; Canlı Simülasyon →</span>
+      </button>
+    </aside>
+  </section>
+
+  <!-- ======================================================================= -->
+  <!-- SCREEN 3: DEDICATED FULL-SCREEN TRACK SIMULATION (PİST DENEMESİ EKRANI) -->
+  <!-- ======================================================================= -->
+  <section id="screen-track" class="hidden flex-1 p-4 flex flex-col gap-4 max-w-7xl w-full mx-auto">
+
+    <!-- Track Header & Track Selector -->
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+          🏁 Siyah Zemin / Beyaz Çizgi &amp; MZ80 Pist Simülasyonu
+        </h2>
+        <p class="text-xs text-slate-400">
+          Engeli kaldırarak robotun hareketini başlatabilir, robotu fareyle sürükleyip farklı noktalara koyabilir ve canlı pin verilerini izleyebilirsiniz.
+        </p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="flex flex-wrap items-center bg-slate-950 border border-slate-700 rounded-xl p-1 text-xs">
+          <button onclick="selectTrack(1)" id="btn-track-1" class="px-2.5 py-1 rounded-lg bg-sky-600 text-white font-semibold transition">
+            1. Standart Pist
+          </button>
+          <button onclick="selectTrack(2)" id="btn-track-2" class="px-2.5 py-1 rounded-lg text-slate-300 hover:text-white font-semibold transition">
+            2. Virajlı Pist
+          </button>
+          <button onclick="selectTrack(3)" id="btn-track-3" class="px-2.5 py-1 rounded-lg text-slate-300 hover:text-white font-semibold transition">
+            3. 90° Dik Açılar
+          </button>
+          <button onclick="selectTrack(4)" id="btn-track-4" class="px-2.5 py-1 rounded-lg text-slate-300 hover:text-white font-semibold transition">
+            4. Görsel Pist
+          </button>
+          <button onclick="selectTrack(5)" id="btn-track-5" class="px-2.5 py-1 rounded-lg text-slate-300 hover:text-white font-semibold transition">
+            5. Masa Pisti
+          </button>
+        </div>
+        <button onclick="switchMainScreen('coding')" class="px-3 py-1.5 rounded-xl bg-sky-600/20 hover:bg-sky-600/30 text-sky-300 border border-sky-500/40 text-xs font-semibold transition">
+          ✏️ Kodu Düzenle
+        </button>
+        <button onclick="switchMainScreen('circuit')" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition">
+          ← Devreye Dön
+        </button>
+      </div>
+    </div>
+
+    <!-- TOP LIVE PIN TELEMETRY BAR (A0-A7 & D2) -->
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-2 text-[11px]">
+        <span class="font-bold text-sky-400">📡 Üst Canlı Pin Veri Monitörü (Arduino Nano Girişleri)</span>
+        <span class="text-slate-400">Beyaz Çizgi ≈ 120 | Siyah Zemin ≈ 890 | MZ80 (D2): <strong id="top-d2-badge" class="text-rose-400">0 (ENGEL VAR)</strong></span>
+      </div>
+      <div class="grid grid-cols-3 sm:grid-cols-9 gap-1.5 text-center font-mono text-[10px]" id="top-pin-telemetry">
+        <!-- Filled dynamically -->
+      </div>
+    </div>
+
+    <!-- Track Warning Banner (if switch is OFF or circuit incomplete) -->
+    <div id="track-alert-banner" class="hidden p-3 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs"></div>
+
+    <!-- Main Track Canvas + Telemetry Controls -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 flex-1">
+      <!-- Track Canvas (8 cols) -->
+      <div class="lg:col-span-8 bg-slate-950 rounded-2xl overflow-hidden border-2 border-slate-700 relative flex items-center justify-center">
+        <canvas id="track-canvas" width="600" height="400" class="w-full h-auto block cursor-grab active:cursor-grabbing"></canvas>
+      </div>
+
+      <!-- Telemetry & Controls (4 cols) -->
+      <div class="lg:col-span-4 bg-slate-900 p-4 rounded-2xl border border-slate-800 flex flex-col justify-between gap-3">
+        <div class="space-y-3">
+          <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400">Canlı Sensör &amp; Motor Durumu</h4>
+
+          <!-- MZ80 Obstacle Toggle Control -->
+          <div class="bg-slate-950 p-3 rounded-xl border border-amber-500/30 flex items-center justify-between">
+            <div>
+              <div class="text-xs font-bold text-amber-300">🚧 MZ80 Engel Sensörü (D2)</div>
+              <div id="mz80-status-sub" class="text-[10px] text-rose-400">Robot önünde engel var (D2 = LOW)</div>
+            </div>
+            <button onclick="toggleObstacle()" id="btn-toggle-obstacle" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold shadow transition">
+              Engeli Kaldır
+            </button>
+          </div>
+
+          <!-- QTR-8A Live Sensor Array LEDs -->
+          <div class="bg-slate-950 p-3 rounded-xl border border-slate-800">
+            <div class="text-[11px] text-slate-400 mb-2 flex justify-between">
+              <span>QTR-8A LED Durumu</span>
+              <span class="text-amber-400 font-mono">D1 → D8</span>
+            </div>
+            <div class="grid grid-cols-8 gap-1.5" id="live-sensor-leds">
+              <!-- Filled by JS -->
+            </div>
+          </div>
+
+          <!-- Motor PWM Bars -->
+          <div class="bg-slate-950 p-3 rounded-xl border border-slate-800 space-y-2.5 text-xs">
+            <div>
+              <div class="flex justify-between mb-1">
+                <span class="text-slate-300">Sol Motor (ENA - D5)</span>
+                <span id="telemetry-left-pwm" class="font-mono text-sky-400">0 PWM</span>
+              </div>
+              <div class="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
+                <div id="bar-left-pwm" class="bg-sky-500 h-2 transition-all duration-75" style="width:0%"></div>
+              </div>
+            </div>
+            <div>
+              <div class="flex justify-between mb-1">
+                <span class="text-slate-300">Sağ Motor (ENB - D6)</span>
+                <span id="telemetry-right-pwm" class="font-mono text-emerald-400">0 PWM</span>
+              </div>
+              <div class="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
+                <div id="bar-right-pwm" class="bg-emerald-500 h-2 transition-all duration-75" style="width:0%"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Speed Slider -->
+          <div class="bg-slate-950 p-3 rounded-xl border border-slate-800">
+            <div class="flex justify-between text-xs mb-1">
+              <span class="text-slate-300">Taban Hız (PWM)</span>
+              <span id="speed-val-label" class="font-mono text-amber-400">150</span>
+            </div>
+            <input type="range" id="base-speed-slider" min="80" max="255" value="150" oninput="document.getElementById('speed-val-label').innerText=this.value" class="w-full accent-amber-400">
+          </div>
+
+          <!-- Live Controller Guidance Box -->
+          <div class="bg-slate-950 p-3 rounded-xl border border-sky-500/30 space-y-1.5 text-[11]">
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-sky-400">🎯 Oransal Kontrol (Kp) &amp; Pist Durumu</span>
+              <span id="pid-live-badge" class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 border border-slate-700">
+                Kp:0.45 | Arama:95
+              </span>
+            </div>
+            <p id="pid-dynamic-guidance" class="text-slate-300 leading-snug">
+              1. Adım: Kodu yazıp yükledikten sonra <strong>Engeli Kaldır</strong> butonuna basın.
+            </p>
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-2">
+          <button onclick="demoAutoRun()" class="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow transition">
+            ▶️ Örnek Simülasyonu Başlat (Oto-Kurulum)
+          </button>
+          <div class="grid grid-cols-2 gap-2">
+            <button onclick="resetRobotOnTrack()" class="py-2 px-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-semibold transition">
+              🔄 Başlangıca Koy
+            </button>
+            <button onclick="toggleTrackSwitchFromModal()" id="modal-switch-btn" class="py-2 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/40 text-[11px] font-semibold transition">
+              ⚡ Anahtar Aç/Kapat
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- MODAL 1: PINOUT REFERENCE TABLE -->
+  <div id="pinout-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-2xl w-full p-6 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-4">
+        <h3 class="text-lg font-bold text-white">📋 Doğru Bağlantı Tablosu (Referans)</h3>
+        <button onclick="closePinoutModal()" class="text-slate-400 hover:text-white text-xl font-bold">&times;</button>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+        <div class="bg-slate-950 p-3.5 rounded-xl border border-slate-800">
+          <h4 class="font-bold text-amber-400 mb-2">1. QTR-8A Sensör → Arduino Nano</h4>
+          <ul class="space-y-1 text-slate-300 font-mono">
+            <li>• QTR-8A <strong>D1</strong> → Arduino <strong>A0</strong></li>
+            <li>• QTR-8A <strong>D2</strong> → Arduino <strong>A1</strong></li>
+            <li>• QTR-8A <strong>D3</strong> → Arduino <strong>A2</strong></li>
+            <li>• QTR-8A <strong>D4</strong> → Arduino <strong>A3</strong></li>
+            <li>• QTR-8A <strong>D5</strong> → Arduino <strong>A4</strong></li>
+            <li>• QTR-8A <strong>D6</strong> → Arduino <strong>A5</strong></li>
+            <li>• QTR-8A <strong>D7</strong> → Arduino <strong>A6</strong></li>
+            <li>• QTR-8A <strong>D8</strong> → Arduino <strong>A7</strong></li>
+            <li>• QTR-8A <strong>VCC</strong> → Arduino <strong>5V</strong></li>
+            <li>• QTR-8A <strong>GND</strong> → Arduino <strong>GND</strong></li>
+            <li class="pt-1 text-amber-300">• MZ80 <strong>OUT</strong> → Arduino <strong>D2</strong> (VCC→5V, GND→GND)</li>
+          </ul>
+        </div>
+        <div class="space-y-3">
+          <div class="bg-slate-950 p-3.5 rounded-xl border border-slate-800">
+            <h4 class="font-bold text-rose-400 mb-2">2. L298N Sürücü → Arduino Nano</h4>
+            <ul class="space-y-1 text-slate-300 font-mono">
+              <li>• L298N <strong>LNA (ENA)</strong> → Arduino <strong>D5</strong></li>
+              <li>• L298N <strong>LNB (ENB)</strong> → Arduino <strong>D6</strong></li>
+              <li>• L298N <strong>INT1 (IN1)</strong> → Arduino <strong>D7</strong></li>
+              <li>• L298N <strong>INT2 (IN2)</strong> → Arduino <strong>D8</strong></li>
+              <li>• L298N <strong>INT3 (IN3)</strong> → Arduino <strong>D9</strong></li>
+              <li>• L298N <strong>INT4 (IN4)</strong> → Arduino <strong>D10</strong></li>
+            </ul>
+          </div>
+          <div class="bg-slate-950 p-3.5 rounded-xl border border-slate-800">
+            <h4 class="font-bold text-emerald-400 mb-2">3. Güç, Anahtar &amp; Motorlar</h4>
+            <ul class="space-y-1 text-slate-300 font-mono">
+              <li>• LiPo <strong>(+)</strong> → Anahtar <strong>GİRİŞ</strong></li>
+              <li>• Anahtar <strong>ÇIKIŞ</strong> → L298N <strong>12V</strong> &amp; Nano <strong>VIN</strong></li>
+              <li>• LiPo <strong>(-)</strong> → L298N <strong>GND</strong> &amp; Nano <strong>GND</strong></li>
+              <li>• Sol Motor <strong>(+/-)</strong> → L298N <strong>OUT1 / OUT2</strong></li>
+              <li>• Sağ Motor <strong>(+/-)</strong> → L298N <strong>OUT3 / OUT4</strong></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CUSTOM MESSAGE TOAST -->
+  <div id="toast-box" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white px-4 py-2.5 rounded-xl border border-slate-700 shadow-2xl text-xs font-medium flex items-center gap-2">
+    <span id="toast-icon">ℹ️</span>
+    <span id="toast-msg">Mesaj</span>
+  </div>
+
+  <!-- FOOTER -->
+  <footer class="bg-slate-950 border-t border-slate-800 px-4 py-2.5 text-center text-xs text-slate-400">
+    Bu uygulama <span class="text-amber-400 font-semibold">Sefer Kaymaz</span> tarafından geliştirilmiştir — <span class="text-sky-400 font-medium">Gürsu Bilim ve Sanat Merkezi</span>
+  </footer>
+
+  <script>
+    // =========================================================================
+    // 1. DEFAULT ARDUINO CODE & GLOBAL STATE (EXACT USER CODE)
+    // =========================================================================
+    const DEFAULT_ARDUINO_CODE = [
+      '// Siyah Zemin Uzerinde Beyaz Cizgi Izleyen Robot + MZ80 Engel Sensoru',
+      '// QTR-8A: D1..D8 -> A0..A7 | MZ80: OUT -> D2 | L298N: D5..D10',
+      '',
+      'const int qtrPins[8] = {A0, A1, A2, A3, A4, A5, A6, A7};',
+      'const int MZ80_PIN = 2; // Engel varsa LOW (0), engel kalkinca HIGH (1)',
+      '',
+      'const int ENA = 5;  // Sol Motor PWM (LNA)',
+      'const int ENB = 6;  // Sag Motor PWM (LNB)',
+      'const int IN1 = 7;  // Sol Motor Yon 1 (INT1)',
+      'const int IN2 = 8;  // Sol Motor Yon 2 (INT2)',
+      'const int IN3 = 9;  // Sag Motor Yon 1 (INT3)',
+      'const int IN4 = 10; // Sag Motor Yon 2 (INT4)',
+      '',
+      'int esikDeger = 400; // Beyaz cizgi < 400, Siyah zemin > 400',
+      'int tabanHiz  = 150; // 0 - 255 arasi PWM hizi',
+      'float kp      = 0.45;',
+      'int aramaHizi = 95;',
+      '',
+      'void setup() {',
+      '  pinMode(MZ80_PIN, INPUT);',
+      '  pinMode(ENA, OUTPUT); pinMode(ENB, OUTPUT);',
+      '  pinMode(IN1, OUTPUT); pinMode(IN2, OUTPUT);',
+      '  pinMode(IN3, OUTPUT); pinMode(IN4, OUTPUT);',
+      '}',
+      '',
+      'void loop() {',
+      '  // MZ80 Engel Kontrolu: Engel kalkana kadar bekle',
+      '  if (digitalRead(MZ80_PIN) == LOW) {',
+      '    motorSur(0, 0);',
+      '    return;',
+      '  }',
+      '',
+      '  int sensorValues[8];',
+      '  long agirlikliToplam = 0;',
+      '  int aktifSensor = 0;',
+      '',
+      '  for (int i = 0; i < 8; i++) {',
+      '    sensorValues[i] = analogRead(qtrPins[i]);',
+      '    // Siyah zeminde beyaz cizgiyi algila (< esikDeger)',
+      '    if (sensorValues[i] < esikDeger) {',
+      '      agirlikliToplam += (i - 3.5) * 100;',
+      '      aktifSensor++;',
+      '    }',
+      '  }',
+      '',
+      '  if (aktifSensor > 0) {',
+      '    float hata = (float)agirlikliToplam / aktifSensor;',
+      '    int duzeltme = hata * kp;',
+      '    int solHiz = constrain(tabanHiz + duzeltme, -255, 255);',
+      '    int sagHiz = constrain(tabanHiz - duzeltme, -255, 255);',
+      '    motorSur(solHiz, sagHiz);',
+      '  } else {',
+      '    motorSur(aramaHizi, -aramaHizi);',
+      '  }',
+      '}',
+      '',
+      'void motorSur(int sol, int sag) {',
+      '  digitalWrite(IN1, sol >= 0 ? HIGH : LOW);',
+      '  digitalWrite(IN2, sol >= 0 ? LOW : HIGH);',
+      '  analogWrite(ENA, abs(sol));',
+      '',
+      '  digitalWrite(IN3, sag >= 0 ? HIGH : LOW);',
+      '  digitalWrite(IN4, sag >= 0 ? LOW : HIGH);',
+      '  analogWrite(ENB, abs(sag));',
+      '}'
+    ].join('\n');
+
+    // Step-by-Step Guided Typing Lessons (12 Granular Sub-Modules)
+    const CODING_LESSONS = [
+      {
+        shortName: '1. Sensör Pinleri',
+        title: '1. QTR-8A & MZ80 Sensör Pinleri',
+        code: [
+          'const int qtrPins[8] = {A0, A1, A2, A3, A4, A5, A6, A7};',
+          'const int MZ80_PIN = 2;'
+        ].join('\n'),
+        explanation: [
+          '<p><strong class="text-sky-300">const int qtrPins[8]:</strong> QTR-8A çizgi sensörünün 8 adet analog çıkışını (D1..D8) tek tek değişken açmak yerine 8 elemanlı bir dizi (array) içinde <code>A0 - A7</code> pinlerine bağlar. <code>const</code> bu pin numaralarının program boyunca değişmeyeceğini garantiler.</p>',
+          '<p><strong class="text-amber-300">const int MZ80_PIN = 2:</strong> Ön taraftaki kızılötesi engel algılama sensörünün sinyal (OUT) ucunu Arduino Nano üzerindeki <code>D2</code> dijital pinine atar. Engel varken <code>LOW (0)</code>, engel kalktığında <code>HIGH (1)</code> okunur.</p>'
+        ].join('')
+      },
+      {
+        shortName: '2. Motor Pinleri',
+        title: '2. L298N Motor Sürücü Pinleri',
+        code: [
+          'const int ENA = 5;',
+          'const int ENB = 6;',
+          'const int IN1 = 7;',
+          'const int IN2 = 8;',
+          'const int IN3 = 9;',
+          'const int IN4 = 10;'
+        ].join('\n'),
+        explanation: [
+          '<p><strong class="text-emerald-300">ENA (D5) ve ENB (D6):</strong> L298N motor sürücüsünün hız kontrol (Enable) girişleridir. Arduino Nano üzerinde PWM (~) sinyali üretebilen 5 ve 6 numaralı pinlere bağlanarak motorların dönüş hızını 0-255 aralığında ayarlar.</p>',
+          '<p><strong class="text-rose-300">IN1..IN4 (D7, D8, D9, D10):</strong> H-Köprüsü yön kontrol pinleridir. <code>IN1-IN2</code> sol motorun ileri/geri dönüş yönünü, <code>IN3-IN4</code> ise sağ motorun ileri/geri dönüş yönünü belirler.</p>'
+        ].join('')
+      },
+      {
+        shortName: '3. Kontrol Ayarları',
+        title: '3. Eşik Değer, Hız ve Kp Ayarları',
+        code: [
+          'int esikDeger = 400;',
+          'int tabanHiz  = 150;',
+          'float kp      = 0.45;',
+          'int aramaHizi = 95;'
+        ].join('\n'),
+        explanation: [
+          '<p><strong class="text-sky-300">esikDeger = 400:</strong> QTR-8A sensörü beyaz çizgi üzerinde düşük (≈120), mat siyah zeminde yüksek (≈890) analog değer üretir. 400 sınırı bu iki yüzeyi hatasız ayırt etmek için kullanılan karar eşiğidir.</p>',
+          '<p><strong class="text-emerald-300">tabanHiz = 150 &amp; kp = 0.45:</strong> Düz yolda motorlara verilen temel hız 150 PWM\'dir. <code>kp</code> (Oransal Katsayı) çizgiden sapma hatasının direksiyon tepkisine ne kadar güçlü dönüşeceğini belirler.</p>',
+          '<p><strong class="text-amber-300">aramaHizi = 95:</strong> Keskin 90° dönüşlerde tüm sensörler beyaz çizgiden çıkarsa robotun yerinde dönerek çizgiyi tekrar yakalama hızıdır.</p>'
+        ].join('')
+      },
+      {
+        shortName: '4. setup() Başlangıç',
+        title: '4. setup() Fonksiyonu ve Pin Modları',
+        code: [
+          'void setup() {',
+          '  pinMode(MZ80_PIN, INPUT);',
+          '  pinMode(ENA, OUTPUT); pinMode(ENB, OUTPUT);',
+          '  pinMode(IN1, OUTPUT); pinMode(IN2, OUTPUT);',
+          '  pinMode(IN3, OUTPUT); pinMode(IN4, OUTPUT);',
+          '}'
+        ].join('\n'),
+        explanation: [
+          '<p><strong class="text-sky-300">void setup() { ... }:</strong> Arduino Nano\'ya enerji verildiğinde yalnızca bir kez çalışan kurulum bloğudur.</p>',
+          '<p><strong class="text-amber-300">INPUT / OUTPUT Tanımları:</strong> MZ80 sensöründen sinyal okuyacağımız için <code>D2</code> pini <code>INPUT</code> (giriş); motor sürücüye voltaj ve PWM sinyali göndereceğimiz <code>D5 - D10</code> pinleri ise <code>OUTPUT</code> (çıkış) olarak ayarlanır.</p>'
+        ].join('')
+      },
+      {
+        shortName: '5. MZ80 Engel Kontrolü',
+        title: '5. loop() Açılışı ve MZ80 Engel Kontrolü',
+        code: [
+          'void loop() {',
+          '  if (digitalRead(MZ80_PIN) == LOW) {',
+          '    motorSur(0, 0);',
+          '    return;',
+          '  }'
+        ].join('\n'),
+        explanation: [
+          '<p><strong class="text-sky-300">void loop():</strong> Kurulum bittikten sonra saniyede binlerce kez tekrarlanan ana kontrol döngüsüdür.</p>',
+          '<p><strong class="text-rose-300">Güvenlik &amp; Başlangıç Kilidi:</strong> <code>digitalRead(MZ80_PIN) == LOW</code> şartı robotun önünde engel/başlangıç bariyeri olup olmadığını denetler. Engel varsa <code>motorSur(0, 0)</code> ile tekerlekler kilitlenir ve <code>return;</code> komutu ile aşağıdaki çizgi okuma satırlarına geçilmeden döngü başa döndürülür.</p>'
+        ].join('')
+      },
+      {
+        shortName: '6. Sensör Değişkenleri',
+        title: '6. Sensör Dizisi ve Ağırlık Değişkenleri',
+        code: [
+          '  int sensorValues[8];',
+          '  long agirlikliToplam = 0;',
+          '  int aktifSensor = 0;'
+        ].join('\n'),
+        explanation: [
+          '<p><strong class="text-sky-300">int sensorValues[8]:</strong> Her döngü turunda 8 sensörden okunan 0–1023 arası ham analog verileri geçici olarak hafızada tutar.</p>',
+          '<p><strong class="text-emerald-300">agirlikliToplam &amp; aktifSensor:</strong> Çizginin sensör çubuğunun neresinde (solunda mı, ortasında mı, sağında mı) olduğunu matematiksel olarak hesaplamak için her tur başında sıfırlanan sayaçlardır.</p>'
+        ].join('')
+      },
+      {
+        shortName: '7. Sensör Okuma Döngüsü',
+        title: '7. for Döngüsü ile 8 Sensörün Okunması',
+        code: [
+          '  for (int i = 0; i < 8; i++) {',
+          '    sensorValues[i] = analogRead(qtrPins[i]);',
+          '    if (sensorValues[i] < esikDeger) {',
+          '      agirlikliToplam += (i - 3.5) * 100;',
+          '      aktifSensor++;',
+          '    }',
+          '  }'
+        ].join('\n'),
+        explanation: [
+          '<p><strong class="text-sky-300">for (int i = 0; i &lt; 8; i++):</strong> 0\'dan 7\'ye kadar tüm sensör kanallarını sırayla <code>analogRead()</code> komutuyla okur.</p>',
+          '<p><strong class="text-amber-300">(i - 3.5) * 100 Ağırlık Formülü:</strong> 8 sensörün tam orta noktası <code>3.5</code>\'tir. En sol sensör (i=0) beyaz çizgiyi görürse <code>-350</code>, orta sensörler (i=3,4) görürse <code>-50 / +50</code>, en sağ sensör (i=7) görürse <code>+350</code> puan eklenerek çizginin yönü ve sapma şiddeti bulunur.</p>'
+        ].join('')
+      },
+      {
+        shortName: '8. Oransal Hata & PID',
+        title: '8. Hata Hesabı ve Oransal Düzeltme',
+        code: [
+          '  if (aktifSensor > 0) {',
+          '    float hata = (float)agirlikliToplam / aktifSensor;',
+          '    int duzeltme = hata * kp;'
+        ].join('\n'),
+        explanation: [
+          '<p><strong class="text-emerald-300">if (aktifSensor &gt; 0):</strong> En az 1 sensör beyaz çizgiyi algılıyorsa robot pist üzerindedir ve çizgi takip algoritması devreye girer.</p>',
+          '<p><strong class="text-sky-300">float hata &amp; duzeltme:</strong> Birden fazla sensör çizgiyi aynı anda görüyorsa ortalama sapma merkezini bulmak için <code>agirlikliToplam</code> değeri <code>aktifSensor</code> sayısına bölünür, ardından <code>kp</code> katsayısıyla çarpılarak motorlara uygulanacak düzeltme gücü üretilir.</p>'
+        ].join('')
+      },
+      {
+        shortName: '9. Motor Hız Sınırlama',
+        title: '9. Sol/Sağ Motor Hızlarının Hesaplanması',
+        code: [
+          '    int solHiz = constrain(tabanHiz + duzeltme, -255, 255);',
+          '    int sagHiz = constrain(tabanHiz - duzeltme, -255, 255);',
+          '    motorSur(solHiz, sagHiz);'
+        ].join('\n'),
+        explanation: [
+          '<p><strong class="text-sky-300">Diferansiyel Sürüş Mantığı:</strong> Çizgi sağa kaydığında (pozitif hata) sol motor hızlandırılır (<code>+ duzeltme</code>), sağ motor yavaşlatılır veya ters döndürülür (<code>- duzeltme</code>); böylece robot sağa dönerek çizgiyi ortalar.</p>',
+          '<p><strong class="text-amber-300">constrain(..., -255, 255):</strong> Arduino PWM çıkışı 255\'i aşamayacağı için hesaplanan hızları güvenli sınırlar içine kırpar ve <code>motorSur()</code> fonksiyonuna iletir.</p>'
+        ].join('')
+      },
+      {
+        shortName: '10. Çizgi Arama Modu',
+        title: '10. Çizgi Kaybında Arama Modu ve loop() Kapanışı',
+        code: [
+          '  } else {',
+          '    motorSur(aramaHizi, -aramaHizi);',
+          '  }',
+          '}'
+        ].join('\n'),
+        explanation: [
+          '<p><strong class="text-rose-300">else Bloğu (aktifSensor == 0):</strong> Çok keskin virajlarda tüm sensörler siyah zemine çıkarsa robot çizgiyi kaybetmiş demektir.</p>',
+          '<p><strong class="text-emerald-300">motorSur(aramaHizi, -aramaHizi):</strong> Sol tekere ileri (+95), sağ tekere geri (-95) güç verilerek robot kendi ekseni etrafında döner ve sensörlerden biri tekrar beyaz çizgiyi yakaladığı anda normal takibe geri döner.</p>'
+        ].join('')
+      },
+      {
+        shortName: '11. Sol Motor Sürüşü',
+        title: '11. motorSur() Fonksiyonu - Sol Motor Kontrolü',
+        code: [
+          'void motorSur(int sol, int sag) {',
+          '  digitalWrite(IN1, sol >= 0 ? HIGH : LOW);',
+          '  digitalWrite(IN2, sol >= 0 ? LOW : HIGH);',
+          '  analogWrite(ENA, abs(sol));'
+        ].join('\n'),
+        explanation: [
+          '<p><strong class="text-sky-300">void motorSur(int sol, int sag):</strong> İki motorun yön ve hız sinyallerini tek yerden yönetmek için yazdığımız özel fonksiyondur.</p>',
+          '<p><strong class="text-emerald-300">Üçlü Koşul Operatörü (? :):</strong> <code>sol &gt;= 0</code> ise <code>IN1=HIGH, IN2=LOW</code> yapılarak sol motor ileri döner; negatif ise <code>IN1=LOW, IN2=HIGH</code> ile frenleme/geri dönüş yapılır. <code>abs(sol)</code> ise negatif hızın mutlak değerini alarak PWM pinine 0–255 arası sinyal gönderir.</p>'
+        ].join('')
+      },
+      {
+        shortName: '12. Sağ Motor Sürüşü',
+        title: '12. motorSur() Fonksiyonu - Sağ Motor Kontrolü',
+        code: [
+          '  digitalWrite(IN3, sag >= 0 ? HIGH : LOW);',
+          '  digitalWrite(IN4, sag >= 0 ? LOW : HIGH);',
+          '  analogWrite(ENB, abs(sag));',
+          '}'
+        ].join('\n'),
+        explanation: [
+          '<p><strong class="text-amber-300">Sağ Motor H-Köprüsü (IN3, IN4, ENB):</strong> Sol motorla aynı mantıkta sağ motorun yön pinlerini <code>sag</code> parametresinin işaretine göre ayarlar ve <code>ENB (D6)</code> pininden PWM hız sinyalini uygular.</p>',
+          '<p><strong class="text-emerald-300">Program Tamamlandı:</strong> Son süslü parantez <code>}</code> ile tüm robot yazılımı tamamlanmış olur. Artık sağ alttan USB bağlayıp port seçerek kodunuzu Arduino Nano\'ya yükleyebilir, pist testinden sonra istediğiniz parametreleri serbestçe değiştirebilirsiniz!</p>'
+        ].join('')
+      }
+    ];
+
+    let currentMainScreen = 'circuit';
+    let currentCodingLessonIdx = 0;
+    let completedLessons = new Array(CODING_LESSONS.length).fill(false);
+    let hasUnlockedFreeEdit = false;
+
+    let currentWireColor = '#ef4444';
+    let selectedPinId = null;
+    let wires = [];
+    let isUsbConnected = false;
+    let isSwitchOn = false;
+    let isCircuitValid = false;
+    let isCodeUploaded = false;
+    let isObstaclePresent = true;
+    let currentTrackId = 1;
+    let trackAnimId = null;
+
+    let uploadedFirmware = {
+      ena: 5, enb: 6, in1: 7, in2: 8, in3: 9, in4: 10, mz80Pin: 2,
+      esikDeger: 400, tabanHiz: 150, kp: 0.45, kd: 0.00, ki: 0.00, aramaHizi: 95,
+      invertLineLogic: false, invertSteering: false, disableMz80: false
+    };
+
+    let pidLastError = 0;
+    let pidIntegral = 0;
+    let pidLastDir = 1;
+    let offTrackFrames = 0;
+
+    const robot = {
+      x: 240,
+      y: 72,
+      angle: 0,
+      dragging: false
+    };
+
+    // =========================================================================
+    // 1B. SCREEN NAVIGATION (1: CIRCUIT, 2: CODING, 3: TRACK)
+    // =========================================================================
+    function switchMainScreen(screenName) {
+      currentMainScreen = screenName;
+      const screens = ['circuit', 'coding', 'track'];
+      screens.forEach(s => {
+        const el = document.getElementById(`screen-${s}`);
+        const nav = document.getElementById(`nav-screen-${s}`);
+        if (!el || !nav) return;
+        if (s === screenName) {
+          el.classList.remove('hidden');
+          nav.className = 'px-3 py-1.5 rounded-lg bg-sky-500/20 text-sky-300 border border-sky-500/40 whitespace-nowrap font-semibold transition flex items-center gap-1.5';
+        } else {
+          el.classList.add('hidden');
+          nav.className = 'px-3 py-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-700/60 whitespace-nowrap font-semibold transition flex items-center gap-1.5';
+        }
+      });
+
+      if (screenName === 'track') {
+        document.getElementById('step-4-dot').className = 'w-2 h-2 rounded-full bg-emerald-400';
+        updateTrackBanner();
+        updateObstacleUI();
+        if (!trackAnimId) {
+          loopTrackSimulation();
+        }
+      } else if (trackAnimId) {
+        cancelAnimationFrame(trackAnimId);
+        trackAnimId = null;
+      }
+    }
+
+    // =========================================================================
+    // 1C. SINGLE-PAGE CONTINUOUS TYPING PRACTICE ENGINE + FREE TUNING MODE
+    // =========================================================================
+    function normalizeCodeForCompare(str) {
+      return str
+        .replace(/\/\/.*$/gm, '')
+        .replace(/\s+/g, '')
+        .trim();
+    }
+
+    function initCodingWorkshop() {
+      const typingArea = document.getElementById('student-typing-area');
+      if (!typingArea) return;
+
+      // Block paste, drop, and keyboard shortcuts (Ctrl+V / Cmd+V / Shift+Insert)
+      typingArea.addEventListener('paste', (e) => {
+        e.preventDefault();
+        showToast('🚫 Yapıştırma kapalı! Öğrenmek için kodu klavyeden kendiniz yazın.');
+      });
+      typingArea.addEventListener('drop', (e) => {
+        e.preventDefault();
+        showToast('🚫 Sürükle-bırak kapalı! Kodu klavyeden yazın.');
+      });
+      typingArea.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'v' || e.key.toLowerCase() === 'c' || e.key.toLowerCase() === 'x')) {
+          e.preventDefault();
+          showToast('🚫 Kopyala/Yapıştır kısayolları bu alanda devre dışı bırakıldı.');
+        }
+        if (e.shiftKey && e.key === 'Insert') {
+          e.preventDefault();
+        }
+        // Support Tab indentation nicely while typing code
+        if (e.key === 'Tab') {
+          e.preventDefault();
+          const start = typingArea.selectionStart;
+          const end = typingArea.selectionEnd;
+          typingArea.value = typingArea.value.substring(0, start) + '  ' + typingArea.value.substring(end);
+          typingArea.selectionStart = typingArea.selectionEnd = start + 2;
+          evaluateContinuousTypingProgress(true);
+        }
+      });
+
+      typingArea.addEventListener('input', () => {
+        evaluateContinuousTypingProgress(true);
+      });
+
+      renderCodingLesson();
+      renderWrittenChecklist();
+    }
+
+    function getCumulativeTargetNorm(upToIdx) {
+      let combined = '';
+      for (let i = 0; i <= upToIdx; i++) {
+        combined += normalizeCodeForCompare(CODING_LESSONS[i].code);
+      }
+      return combined;
+    }
+
+    function renderWrittenChecklist() {
+      const listEl = document.getElementById('written-sections-checklist');
+      const badgeEl = document.getElementById('written-sections-badge');
+      const doneBanner = document.getElementById('all-tasks-done-banner');
+      const doneCount = completedLessons.filter(Boolean).length;
+
+      if (badgeEl) {
+        badgeEl.innerText = `${doneCount} / ${CODING_LESSONS.length} Görev Tamamlandı`;
+        badgeEl.className = doneCount === CODING_LESSONS.length
+          ? 'text-[11px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+          : 'text-[11px] font-mono px-2 py-0.5 rounded-full bg-slate-800 text-amber-300 border border-slate-700';
+      }
+
+      if (doneBanner) {
+        if (doneCount === CODING_LESSONS.length) {
+          doneBanner.classList.remove('hidden');
+        } else {
+          doneBanner.classList.add('hidden');
+        }
+      }
+
+      if (!listEl) return;
+      listEl.innerHTML = CODING_LESSONS.map((lesson, idx) => {
+        const done = completedLessons[idx];
+        const isCurrent = idx === currentCodingLessonIdx && !done;
+        return `
+          <div class="flex items-center justify-between px-2.5 py-1.5 rounded-lg border transition ${
+            done
+              ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-200'
+              : isCurrent
+                ? 'bg-sky-950/60 border-sky-500/50 text-sky-200'
+                : 'bg-slate-950/70 border-slate-800/80 text-slate-500'
+          }">
+            <span class="truncate font-medium">${lesson.shortName}</span>
+            <span class="font-mono text-[10px] font-bold shrink-0 ml-1.5">${done ? '✅ Tamam' : isCurrent ? '✍️ Aktif' : '🔒'}</span>
+          </div>`;
+      }).join('');
+    }
+
+    function renderCodingLesson() {
+      const lesson = CODING_LESSONS[currentCodingLessonIdx];
+      document.getElementById('coding-step-badge').innerText = `Adım ${currentCodingLessonIdx + 1} / ${CODING_LESSONS.length}`;
+      const activeInd = document.getElementById('active-step-indicator');
+      if (activeInd) {
+        activeInd.innerText = hasUnlockedFreeEdit
+          ? 'Serbest Düzenleme Aktif'
+          : `Adım ${currentCodingLessonIdx + 1} / ${CODING_LESSONS.length}`;
+      }
+      document.getElementById('lesson-title').innerText = lesson.title;
+      document.getElementById('lesson-reference-code').textContent = lesson.code;
+      document.getElementById('lesson-explanation').innerHTML = lesson.explanation;
+
+      renderWrittenChecklist();
+    }
+
+    function evaluateContinuousTypingProgress(announce = true) {
+      const typingArea = document.getElementById('student-typing-area');
+      const typedNorm = normalizeCodeForCompare(typingArea.value);
+
+      // Once all 12 steps have been completed once, allow free parameter/code editing
+      if (hasUnlockedFreeEdit) {
+        completedLessons.fill(true);
+        currentCodingLessonIdx = CODING_LESSONS.length - 1;
+        renderWrittenChecklist();
+
+        document.getElementById('typing-progress-pct').innerText = 'Serbest Mod: %100';
+        const activeInd = document.getElementById('active-step-indicator');
+        if (activeInd) activeInd.innerText = 'Serbest Düzenleme Aktif';
+
+        const statusBadge = document.getElementById('typing-match-status');
+        const exactDefaultNorm = getCumulativeTargetNorm(CODING_LESSONS.length - 1);
+        if (typedNorm === exactDefaultNorm) {
+          statusBadge.className = 'px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+          statusBadge.innerText = '🏆 Tüm 12 Görev Tamamlandı! Değerleri Değiştirebilirsiniz';
+        } else {
+          statusBadge.className = 'px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/40';
+          statusBadge.innerText = '✏️ Serbest Düzenleme Modu (Değişiklikleri Karta Yükleyin)';
+        }
+        return;
+      }
+
+      // Update completion status for all 12 cumulative sub-sections
+      let newlyCompletedIdx = -1;
+      for (let i = 0; i < CODING_LESSONS.length; i++) {
+        const cumTarget = getCumulativeTargetNorm(i);
+        const isNowDone = typedNorm.startsWith(cumTarget) && cumTarget.length > 0;
+        if (isNowDone && !completedLessons[i]) {
+          newlyCompletedIdx = i;
+        }
+        completedLessons[i] = isNowDone;
+      }
+
+      if (completedLessons.every(Boolean)) {
+        hasUnlockedFreeEdit = true;
+      }
+
+      // Determine the first incomplete step so next sub-module automatically appears on the right
+      const firstIncomplete = completedLessons.indexOf(false);
+      const prevIdx = currentCodingLessonIdx;
+      currentCodingLessonIdx = firstIncomplete === -1 ? CODING_LESSONS.length - 1 : firstIncomplete;
+
+      if (prevIdx !== currentCodingLessonIdx || hasUnlockedFreeEdit) {
+        renderCodingLesson();
+      } else {
+        renderWrittenChecklist();
+      }
+
+      // Compute percentage for the active sub-step
+      const prevCumNorm = currentCodingLessonIdx > 0 ? getCumulativeTargetNorm(currentCodingLessonIdx - 1) : '';
+      const activeStepTargetNorm = normalizeCodeForCompare(CODING_LESSONS[currentCodingLessonIdx].code);
+      const remainingTypedNorm = typedNorm.startsWith(prevCumNorm) ? typedNorm.slice(prevCumNorm.length) : '';
+
+      let matchedChars = 0;
+      const minLen = Math.min(activeStepTargetNorm.length, remainingTypedNorm.length);
+      for (let i = 0; i < minLen; i++) {
+        if (activeStepTargetNorm[i] === remainingTypedNorm[i]) {
+          matchedChars++;
+        } else {
+          break;
+        }
+      }
+
+      const pct = completedLessons.every(Boolean)
+        ? 100
+        : (activeStepTargetNorm.length === 0 ? 100 : Math.min(100, Math.round((matchedChars / activeStepTargetNorm.length) * 100)));
+
+      document.getElementById('typing-progress-pct').innerText = completedLessons.every(Boolean)
+        ? 'Serbest Mod: %100'
+        : `Aktif Adım: %${pct}`;
+
+      const statusBadge = document.getElementById('typing-match-status');
+      if (completedLessons.every(Boolean)) {
+        statusBadge.className = 'px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+        statusBadge.innerText = '🏆 Tüm 12 Görev Tamamlandı! Değerleri Değiştirebilirsiniz';
+      } else if (remainingTypedNorm.length === 0) {
+        statusBadge.className = 'px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-800 text-slate-400 border border-slate-700';
+        statusBadge.innerText = `Adım ${currentCodingLessonIdx + 1} yazılmayı bekliyor...`;
+      } else if (activeStepTargetNorm.startsWith(remainingTypedNorm) && typedNorm.startsWith(prevCumNorm)) {
+        statusBadge.className = 'px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/40';
+        statusBadge.innerText = `✍️ Adım ${currentCodingLessonIdx + 1} doğru ilerliyor...`;
+      } else {
+        statusBadge.className = 'px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/40';
+        statusBadge.innerText = '⚠️ Yazım farkı var (Sağdaki aktif kodu kontrol edin)';
+      }
+
+      if (announce && newlyCompletedIdx !== -1) {
+        const doneLesson = CODING_LESSONS[newlyCompletedIdx];
+        logIde(`✅ Görev ${newlyCompletedIdx + 1} (${doneLesson.shortName}) tamamlandı.`, 'success');
+        if (completedLessons.every(Boolean)) {
+          showToast('🏆 Tebrikler! 12 adım tamamlandı. Artık kod üzerinde istediğiniz değişikliği yapabilirsiniz!');
+        } else {
+          showToast(`🎉 ${doneLesson.shortName} tamamlandı! Sağda yeni bölüm açıldı, alt satırdan devam edin.`);
+        }
+      }
+    }
+
+    function verifyCurrentTypingStep() {
+      evaluateContinuousTypingProgress(false);
+      if (completedLessons.every(Boolean) || hasUnlockedFreeEdit) {
+        const compiled = parseStudentArduinoCode(document.getElementById('student-typing-area').value);
+        if (compiled.ok) {
+          showToast(`✅ Kod söz dizimi geçerli! (Hız=${compiled.firmware.tabanHiz}, Kp=${compiled.firmware.kp}, Arama=${compiled.firmware.aramaHizi}) — Karta yükleyebilirsiniz.`);
+        } else {
+          showToast(`❌ ${compiled.error}`);
+        }
+      } else {
+        const lesson = CODING_LESSONS[currentCodingLessonIdx];
+        showToast(`⚠️ Adım ${currentCodingLessonIdx + 1} (${lesson.shortName}) henüz tamamlanmadı. Sağdaki kodu eksik/hatasız şekilde alt satıra yazın.`);
+      }
+    }
+
+    function resetAllTypingProgress() {
+      completedLessons = new Array(CODING_LESSONS.length).fill(false);
+      hasUnlockedFreeEdit = false;
+      currentCodingLessonIdx = 0;
+      isCodeUploaded = false;
+      const typingArea = document.getElementById('student-typing-area');
+      if (typingArea) typingArea.value = '';
+      document.getElementById('step-3-dot').className = 'w-2 h-2 rounded-full bg-slate-500';
+      renderCodingLesson();
+      evaluateContinuousTypingProgress(false);
+      showToast('🔄 Kod editörü ve tüm görevler sıfırlandı.');
+    }
+
+    // =========================================================================
+    // 2. COMPONENT PINS DEFINITION (SVG COORDINATES)
+    // =========================================================================
+    const PINS = [
+      // Arduino Nano Left Side (x = 210)
+      { id: 'nano_d2',   comp: 'Arduino Nano', label: 'D2',   x: 210, y: 120, side: 'left',  desc: 'Dijital Pin D2 (MZ80 Sinyal Girişi)' },
+      { id: 'nano_d5',   comp: 'Arduino Nano', label: 'D5',   x: 210, y: 155, side: 'left',  desc: 'PWM Pin D5 (L298N LNA / ENA)' },
+      { id: 'nano_d6',   comp: 'Arduino Nano', label: 'D6',   x: 210, y: 185, side: 'left',  desc: 'PWM Pin D6 (L298N LNB / ENB)' },
+      { id: 'nano_d7',   comp: 'Arduino Nano', label: 'D7',   x: 210, y: 215, side: 'left',  desc: 'Dijital Pin D7 (L298N INT1)' },
+      { id: 'nano_d8',   comp: 'Arduino Nano', label: 'D8',   x: 210, y: 245, side: 'left',  desc: 'Dijital Pin D8 (L298N INT2)' },
+      { id: 'nano_d9',   comp: 'Arduino Nano', label: 'D9',   x: 210, y: 275, side: 'left',  desc: 'Dijital Pin D9 (L298N INT3)' },
+      { id: 'nano_d10',  comp: 'Arduino Nano', label: 'D10',  x: 210, y: 305, side: 'left',  desc: 'Dijital Pin D10 (L298N INT4)' },
+      { id: 'nano_gnd1', comp: 'Arduino Nano', label: 'GND',  x: 210, y: 345, side: 'left',  desc: 'Toprak / Şase Hattı (GND)' },
+
+      // Arduino Nano Right Side (x = 430)
+      { id: 'nano_vin',  comp: 'Arduino Nano', label: 'VIN',  x: 430, y: 105, side: 'right', desc: 'Harici Besleme Girişi (7V–12V)' },
+      { id: 'nano_gnd2', comp: 'Arduino Nano', label: 'GND',  x: 430, y: 130, side: 'right', desc: 'Toprak / Şase Hattı (GND)' },
+      { id: 'nano_5v',   comp: 'Arduino Nano', label: '5V',   x: 430, y: 155, side: 'right', desc: 'Regüleli 5V Çıkışı (Sensörler için)' },
+      { id: 'nano_a0',   comp: 'Arduino Nano', label: 'A0',   x: 430, y: 185, side: 'right', desc: 'Analog Giriş A0 (QTR-8A D1)' },
+      { id: 'nano_a1',   comp: 'Arduino Nano', label: 'A1',   x: 430, y: 210, side: 'right', desc: 'Analog Giriş A1 (QTR-8A D2)' },
+      { id: 'nano_a2',   comp: 'Arduino Nano', label: 'A2',   x: 430, y: 235, side: 'right', desc: 'Analog Giriş A2 (QTR-8A D3)' },
+      { id: 'nano_a3',   comp: 'Arduino Nano', label: 'A3',   x: 430, y: 260, side: 'right', desc: 'Analog Giriş A3 (QTR-8A D4)' },
+      { id: 'nano_a4',   comp: 'Arduino Nano', label: 'A4',   x: 430, y: 285, side: 'right', desc: 'Analog Giriş A4 (QTR-8A D5)' },
+      { id: 'nano_a5',   comp: 'Arduino Nano', label: 'A5',   x: 430, y: 310, side: 'right', desc: 'Analog Giriş A5 (QTR-8A D6)' },
+      { id: 'nano_a6',   comp: 'Arduino Nano', label: 'A6',   x: 430, y: 335, side: 'right', desc: 'Analog Giriş A6 (QTR-8A D7)' },
+      { id: 'nano_a7',   comp: 'Arduino Nano', label: 'A7',   x: 430, y: 360, side: 'right', desc: 'Analog Giriş A7 (QTR-8A D8)' },
+
+      // QTR-8A Top Header Pins (y = 460)
+      { id: 'qtr_vcc',   comp: 'QTR-8A', label: 'VCC', x: 65,  y: 460, side: 'top', desc: '5V Güç Girişi' },
+      { id: 'qtr_gnd',   comp: 'QTR-8A', label: 'GND', x: 100, y: 460, side: 'top', desc: 'Toprak / Şase (GND)' },
+      { id: 'qtr_d1',    comp: 'QTR-8A', label: 'D1',  x: 140, y: 460, side: 'top', desc: '1. Sensör Analog Çıkışı (→ A0)' },
+      { id: 'qtr_d2',    comp: 'QTR-8A', label: 'D2',  x: 175, y: 460, side: 'top', desc: '2. Sensör Analog Çıkışı (→ A1)' },
+      { id: 'qtr_d3',    comp: 'QTR-8A', label: 'D3',  x: 210, y: 460, side: 'top', desc: '3. Sensör Analog Çıkışı (→ A2)' },
+      { id: 'qtr_d4',    comp: 'QTR-8A', label: 'D4',  x: 245, y: 460, side: 'top', desc: '4. Sensör Analog Çıkışı (→ A3)' },
+      { id: 'qtr_d5',    comp: 'QTR-8A', label: 'D5',  x: 280, y: 460, side: 'top', desc: '5. Sensör Analog Çıkışı (→ A4)' },
+      { id: 'qtr_d6',    comp: 'QTR-8A', label: 'D6',  x: 315, y: 460, side: 'top', desc: '6. Sensör Analog Çıkışı (→ A5)' },
+      { id: 'qtr_d7',    comp: 'QTR-8A', label: 'D7',  x: 350, y: 460, side: 'top', desc: '7. Sensör Analog Çıkışı (→ A6)' },
+      { id: 'qtr_d8',    comp: 'QTR-8A', label: 'D8',  x: 385, y: 460, side: 'top', desc: '8. Sensör Analog Çıkışı (→ A7)' },
+
+      // MZ80 Distance Sensor Pins (Bottom edge y = 375)
+      { id: 'mz80_vcc',  comp: 'MZ80 Sensör', label: 'VCC', x: 55,  y: 375, side: 'bottom', desc: 'MZ80 5V Besleme Girişi' },
+      { id: 'mz80_gnd',  comp: 'MZ80 Sensör', label: 'GND', x: 95,  y: 375, side: 'bottom', desc: 'MZ80 Toprak (GND)' },
+      { id: 'mz80_out',  comp: 'MZ80 Sensör', label: 'OUT', x: 135, y: 375, side: 'bottom', desc: 'MZ80 Dijital Sinyal Çıkışı (→ D2)' },
+
+      // L298N Left Control Pins (x = 540)
+      { id: 'l298_ena',  comp: 'L298N', label: 'LNA',  x: 540, y: 175, side: 'left', desc: 'Motor A Hız PWM (→ D5)' },
+      { id: 'l298_in1',  comp: 'L298N', label: 'INT1', x: 540, y: 205, side: 'left', desc: 'Motor A Yön 1 (→ D7)' },
+      { id: 'l298_in2',  comp: 'L298N', label: 'INT2', x: 540, y: 235, side: 'left', desc: 'Motor A Yön 2 (→ D8)' },
+      { id: 'l298_in3',  comp: 'L298N', label: 'INT3', x: 540, y: 265, side: 'left', desc: 'Motor B Yön 1 (→ D9)' },
+      { id: 'l298_in4',  comp: 'L298N', label: 'INT4', x: 540, y: 295, side: 'left', desc: 'Motor B Yön 2 (→ D10)' },
+      { id: 'l298_enb',  comp: 'L298N', label: 'LNB',  x: 540, y: 325, side: 'left', desc: 'Motor B Hız PWM (→ D6)' },
+
+      // L298N Bottom Power Terminals (y = 380)
+      { id: 'l298_12v',  comp: 'L298N', label: '12V',  x: 605, y: 380, side: 'bottom', desc: 'Motor Besleme Girişi (+11.1V)' },
+      { id: 'l298_gnd',  comp: 'L298N', label: 'GND',  x: 665, y: 380, side: 'bottom', desc: 'Ortak Şase Terminali (GND)' },
+      { id: 'l298_5v',   comp: 'L298N', label: '5V',   x: 725, y: 380, side: 'bottom', desc: 'Dahili 5V Regülatör Çıkışı' },
+
+      // L298N Right Motor Outputs (x = 790)
+      { id: 'l298_out1', comp: 'L298N', label: 'OUT1', x: 790, y: 175, side: 'right', desc: 'Sol Motor Çıkışı 1' },
+      { id: 'l298_out2', comp: 'L298N', label: 'OUT2', x: 790, y: 210, side: 'right', desc: 'Sol Motor Çıkışı 2' },
+      { id: 'l298_out3', comp: 'L298N', label: 'OUT3', x: 790, y: 275, side: 'right', desc: 'Sağ Motor Çıkışı 3' },
+      { id: 'l298_out4', comp: 'L298N', label: 'OUT4', x: 790, y: 310, side: 'right', desc: 'Sağ Motor Çıkışı 4' },
+
+      // Left Motor Pins (x = 880)
+      { id: 'ml_pos',    comp: 'Sol Motor', label: 'M+', x: 880, y: 80,  side: 'left', desc: 'Sol Motor 1. Uç' },
+      { id: 'ml_neg',    comp: 'Sol Motor', label: 'M-', x: 880, y: 120, side: 'left', desc: 'Sol Motor 2. Uç' },
+
+      // Right Motor Pins (x = 880)
+      { id: 'mr_pos',    comp: 'Sağ Motor', label: 'M+', x: 880, y: 230, side: 'left', desc: 'Sağ Motor 1. Uç' },
+      { id: 'mr_neg',    comp: 'Sağ Motor', label: 'M-', x: 880, y: 270, side: 'left', desc: 'Sağ Motor 2. Uç' },
+
+      // Power Switch Pins (x = 505 & x = 655)
+      { id: 'sw_in',     comp: 'Güç Anahtarı', label: 'GİRİŞ', x: 655, y: 530, side: 'right', desc: 'Bataryadan Gelen (+) Giriş Ucu' },
+      { id: 'sw_out',    comp: 'Güç Anahtarı', label: 'ÇIKIŞ', x: 505, y: 530, side: 'left',  desc: 'Devreye Giden Anahtarlanmış (+) Çıkış' },
+
+      // 11.1V LiPo Battery Pins (x = 720)
+      { id: 'lipo_pos',  comp: '11.1V LiPo', label: 'BAT+', x: 720, y: 500, side: 'left', desc: 'LiPo Pozitif (+) 11.1V Ucu' },
+      { id: 'lipo_neg',  comp: '11.1V LiPo', label: 'BAT-', x: 720, y: 550, side: 'left', desc: 'LiPo Negatif (-) GND Ucu' }
+    ];
+
+    // =========================================================================
+    // 3. INITIALIZE SVG PINS, TELEMETRY & WIRE COLOR PALETTE
+    // =========================================================================
+    function initBoard() {
+      const pinsLayer = document.getElementById('pins-layer');
+      pinsLayer.innerHTML = '';
+
+      PINS.forEach(pin => {
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        g.setAttribute('class', 'pin-node');
+        g.setAttribute('transform', `translate(${pin.x}, ${pin.y})`);
+        g.setAttribute('id', `node_${pin.id}`);
+
+        const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        circle.setAttribute('r', '5.5');
+        const isPower = pin.label.includes('5V') || pin.label.includes('12V') || pin.label.includes('VIN') || pin.label.includes('VCC') || pin.label.includes('+') || pin.label === 'GİRİŞ' || pin.label === 'ÇIKIŞ';
+        const isGnd = pin.label.includes('GND') || pin.label.includes('-');
+        circle.setAttribute('fill', isPower ? '#ef4444' : isGnd ? '#0f172a' : '#eab308');
+        circle.setAttribute('stroke', '#f8fafc');
+        circle.setAttribute('stroke-width', '1.8');
+        g.appendChild(circle);
+
+        const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        text.textContent = pin.label;
+        text.setAttribute('fill', '#f8fafc');
+        text.setAttribute('font-size', '9.5');
+        text.setAttribute('font-weight', '700');
+        text.setAttribute('font-family', 'JetBrains Mono, monospace');
+
+        if (pin.side === 'left') {
+          text.setAttribute('x', '10');
+          text.setAttribute('y', '3.5');
+          text.setAttribute('text-anchor', 'start');
+        } else if (pin.side === 'right') {
+          text.setAttribute('x', '-10');
+          text.setAttribute('y', '3.5');
+          text.setAttribute('text-anchor', 'end');
+        } else if (pin.side === 'top') {
+          text.setAttribute('x', '0');
+          text.setAttribute('y', '16');
+          text.setAttribute('text-anchor', 'middle');
+        } else {
+          text.setAttribute('x', '0');
+          text.setAttribute('y', '-10');
+          text.setAttribute('text-anchor', 'middle');
+        }
+        g.appendChild(text);
+
+        g.addEventListener('mouseenter', (e) => showTooltip(e, pin));
+        g.addEventListener('mousemove', moveTooltip);
+        g.addEventListener('mouseleave', hideTooltip);
+        g.addEventListener('click', (e) => {
+          e.stopPropagation();
+          handlePinClick(pin.id);
+        });
+
+        pinsLayer.appendChild(g);
+      });
+
+      document.querySelectorAll('.color-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.color-btn').forEach(b => b.classList.remove('ring-2', 'ring-white', 'scale-110'));
+          btn.classList.add('ring-2', 'ring-white', 'scale-110');
+          currentWireColor = btn.getAttribute('data-color');
+        });
+      });
+
+      const ledContainer = document.getElementById('live-sensor-leds');
+      const topTelemetry = document.getElementById('top-pin-telemetry');
+      if (ledContainer && topTelemetry) {
+        ledContainer.innerHTML = '';
+        topTelemetry.innerHTML = '';
+        for (let i = 1; i <= 8; i++) {
+          ledContainer.innerHTML += `
+            <div class="flex flex-col items-center gap-1">
+              <div id="modal-led-${i}" class="w-5 h-5 rounded-full bg-slate-800 border border-slate-600 transition-colors"></div>
+              <span class="text-[9px] text-slate-400 font-mono">D${i}</span>
+            </div>`;
+
+          topTelemetry.innerHTML += `
+            <div id="top-pin-box-${i - 1}" class="bg-slate-950 border border-slate-800 rounded-lg py-1 px-1 transition-colors">
+              <div class="text-slate-500 font-bold">A${i - 1} (D${i})</div>
+              <div id="top-pin-val-${i - 1}" class="text-slate-400 font-semibold mt-0.5">895</div>
+            </div>`;
+        }
+        topTelemetry.innerHTML += `
+          <div id="top-pin-box-d2" class="bg-rose-950/70 border border-rose-500/50 rounded-lg py-1 px-1 transition-colors">
+            <div class="text-amber-300 font-bold">D2 (MZ80)</div>
+            <div id="top-pin-val-d2" class="text-rose-400 font-bold mt-0.5">LOW (0)</div>
+          </div>`;
+      }
+
+      document.getElementById('circuit-svg').addEventListener('click', () => {
+        if (selectedPinId) clearPinSelection();
+      });
+
+      updateWiringGuide();
+    }
+
+    // =========================================================================
+    // 3B. MINIMALIST STEP-BY-STEP WIRING GUIDE
+    // =========================================================================
+    let manualGuideStep = 0;
+    const WIRING_GUIDE_STEPS = [
+      { text: 'LiPo <strong>BAT+</strong> → Güç Anahtarı <strong>GİRİŞ</strong> pinine bağlayın.', check: () => getDirectNeighbors('lipo_pos').includes('sw_in') },
+      { text: 'Güç Anahtarı <strong>ÇIKIŞ</strong> → L298N <strong>12V</strong> terminaline bağlayın.', check: () => getDirectNeighbors('sw_out').includes('l298_12v') },
+      { text: 'Güç Anahtarı <strong>ÇIKIŞ</strong> → Arduino Nano <strong>VIN</strong> pinine bağlayın.', check: () => getDirectNeighbors('sw_out').includes('nano_vin') },
+      { text: 'LiPo <strong>BAT-</strong> → L298N <strong>GND</strong> terminaline bağlayın.', check: () => getDirectNeighbors('lipo_neg').includes('l298_gnd') },
+      { text: 'L298N <strong>GND</strong> → Arduino Nano <strong>GND</strong> pinine bağlayın.', check: (adj) => areConnected(adj, 'lipo_neg', ['nano_gnd1', 'nano_gnd2']) },
+      { text: 'QTR-8A <strong>VCC</strong> → Arduino Nano <strong>5V</strong> pinine bağlayın.', check: (adj) => areConnected(adj, 'qtr_vcc', ['nano_5v', 'l298_5v']) },
+      { text: 'QTR-8A <strong>GND</strong> → Arduino Nano <strong>GND</strong> pinine bağlayın.', check: (adj) => areConnected(adj, 'qtr_gnd', ['nano_gnd1', 'nano_gnd2', 'l298_gnd', 'lipo_neg']) },
+      { text: 'QTR-8A <strong>D1</strong> → Arduino Nano <strong>A0</strong> pinine bağlayın.', check: () => getDirectNeighbors('qtr_d1').includes('nano_a0') },
+      { text: 'QTR-8A <strong>D2</strong> → Arduino Nano <strong>A1</strong> pinine bağlayın.', check: () => getDirectNeighbors('qtr_d2').includes('nano_a1') },
+      { text: 'QTR-8A <strong>D3</strong> → Arduino Nano <strong>A2</strong> pinine bağlayın.', check: () => getDirectNeighbors('qtr_d3').includes('nano_a2') },
+      { text: 'QTR-8A <strong>D4</strong> → Arduino Nano <strong>A3</strong> pinine bağlayın.', check: () => getDirectNeighbors('qtr_d4').includes('nano_a3') },
+      { text: 'QTR-8A <strong>D5</strong> → Arduino Nano <strong>A4</strong> pinine bağlayın.', check: () => getDirectNeighbors('qtr_d5').includes('nano_a4') },
+      { text: 'QTR-8A <strong>D6</strong> → Arduino Nano <strong>A5</strong> pinine bağlayın.', check: () => getDirectNeighbors('qtr_d6').includes('nano_a5') },
+      { text: 'QTR-8A <strong>D7</strong> → Arduino Nano <strong>A6</strong> pinine bağlayın.', check: () => getDirectNeighbors('qtr_d7').includes('nano_a6') },
+      { text: 'QTR-8A <strong>D8</strong> → Arduino Nano <strong>A7</strong> pinine bağlayın.', check: () => getDirectNeighbors('qtr_d8').includes('nano_a7') },
+      { text: 'MZ80 <strong>VCC</strong> → Arduino Nano <strong>5V</strong> pinine bağlayın.', check: (adj) => areConnected(adj, 'mz80_vcc', ['nano_5v', 'l298_5v']) },
+      { text: 'MZ80 <strong>GND</strong> → Ortak <strong>GND</strong> hattına bağlayın.', check: (adj) => areConnected(adj, 'mz80_gnd', ['nano_gnd1', 'nano_gnd2', 'l298_gnd', 'lipo_neg']) },
+      { text: 'MZ80 <strong>OUT</strong> → Arduino Nano <strong>D2</strong> pinine bağlayın.', check: () => getDirectNeighbors('mz80_out').includes('nano_d2') },
+      { text: 'L298N <strong>LNA (ENA)</strong> → Arduino Nano <strong>D5</strong> pinine bağlayın.', check: () => getDirectNeighbors('l298_ena').includes('nano_d5') },
+      { text: 'L298N <strong>LNB (ENB)</strong> → Arduino Nano <strong>D6</strong> pinine bağlayın.', check: () => getDirectNeighbors('l298_enb').includes('nano_d6') },
+      { text: 'L298N <strong>INT1</strong> → Arduino Nano <strong>D7</strong> pinine bağlayın.', check: () => getDirectNeighbors('l298_in1').includes('nano_d7') },
+      { text: 'L298N <strong>INT2</strong> → Arduino Nano <strong>D8</strong> pinine bağlayın.', check: () => getDirectNeighbors('l298_in2').includes('nano_d8') },
+      { text: 'L298N <strong>INT3</strong> → Arduino Nano <strong>D9</strong> pinine bağlayın.', check: () => getDirectNeighbors('l298_in3').includes('nano_d9') },
+      { text: 'L298N <strong>INT4</strong> → Arduino Nano <strong>D10</strong> pinine bağlayın.', check: () => getDirectNeighbors('l298_in4').includes('nano_d10') },
+      { text: 'Sol Motor <strong>M+/M-</strong> → L298N <strong>OUT1/OUT2</strong> ve Sağ Motor <strong>M+/M-</strong> → <strong>OUT3/OUT4</strong> bağlayın.', check: () => [...getDirectNeighbors('ml_pos'), ...getDirectNeighbors('ml_neg')].includes('l298_out1') && [...getDirectNeighbors('mr_pos'), ...getDirectNeighbors('mr_neg')].includes('l298_out3') }
+    ];
+
+    function updateWiringGuide() {
+      const adj = getElectricalNet(true);
+      const statuses = WIRING_GUIDE_STEPS.map(s => s.check(adj));
+      const completedCount = statuses.filter(Boolean).length;
+      const firstIncomplete = statuses.indexOf(false);
+      if (firstIncomplete !== -1 && statuses[manualGuideStep]) {
+        manualGuideStep = firstIncomplete;
+      }
+      const idx = Math.max(0, Math.min(WIRING_GUIDE_STEPS.length - 1, manualGuideStep));
+      const allDone = firstIncomplete === -1;
+
+      const pill = document.getElementById('guide-step-pill');
+      const textEl = document.getElementById('guide-step-text');
+      const progEl = document.getElementById('guide-progress-text');
+      if (!pill || !textEl || !progEl) return;
+
+      progEl.innerText = `${completedCount}/${WIRING_GUIDE_STEPS.length}`;
+
+      if (allDone) {
+        pill.className = 'px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-mono text-[11px] font-bold shrink-0';
+        pill.innerText = '✓ Tamamlandı';
+        textEl.innerHTML = 'Tüm kablolama adımları tamamlandı! 2. Ekrana geçerek kodu yazıp yükleyebilirsiniz.';
+      } else {
+        const done = statuses[idx];
+        pill.className = done
+          ? 'px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-mono text-[11px] font-bold shrink-0'
+          : 'px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono text-[11px] font-bold shrink-0';
+        pill.innerText = `Adım ${idx + 1}/${WIRING_GUIDE_STEPS.length}`;
+        textEl.innerHTML = (done ? '✅ ' : '') + WIRING_GUIDE_STEPS[idx].text;
+      }
+    }
+
+    function prevGuideStep() {
+      manualGuideStep = Math.max(0, manualGuideStep - 1);
+      updateWiringGuide();
+    }
+
+    function nextGuideStep() {
+      manualGuideStep = Math.min(WIRING_GUIDE_STEPS.length - 1, manualGuideStep + 1);
+      updateWiringGuide();
+    }
+
+    // =========================================================================
+    // 4. WIRE CREATION & RENDERING
+    // =========================================================================
+    function handlePinClick(pinId) {
+      if (!selectedPinId) {
+        selectedPinId = pinId;
+        document.getElementById(`node_${pinId}`).classList.add('pin-selected');
+        const p = PINS.find(x => x.id === pinId);
+        document.getElementById('selection-status').innerHTML =
+          `🔌 Seçili Başlangıç Pini: <strong class="text-amber-300">${p.comp} (${p.label})</strong> — Şimdi bağlamak istediğiniz hedef pine tıklayın (İptal için aynı pine tıklayın).`;
+        return;
+      }
+
+      if (selectedPinId === pinId) {
+        clearPinSelection();
+        return;
+      }
+
+      const exists = wires.some(w =>
+        (w.from === selectedPinId && w.to === pinId) ||
+        (w.from === pinId && w.to === selectedPinId)
+      );
+
+      if (exists) {
+        showToast('⚠️ Bu iki pin arasında zaten bir kablo bağlı!');
+        clearPinSelection();
+        return;
+      }
+
+      wires.push({
+        id: 'w_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
+        from: selectedPinId,
+        to: pinId,
+        color: currentWireColor
+      });
+
+      clearPinSelection();
+      renderWires();
+      validateCircuit(false);
+    }
+
+    function clearPinSelection() {
+      if (selectedPinId) {
+        const el = document.getElementById(`node_${selectedPinId}`);
+        if (el) el.classList.remove('pin-selected');
+      }
+      selectedPinId = null;
+      document.getElementById('selection-status').innerHTML =
+        `💡 <span class="font-medium text-sky-300">İpucu:</span> Bağlantı yapmak için bir komponentin pinine tıklayın, ardından hedef pine tıklayın. Silmek için kablonun üzerine tıklayın.`;
+    }
+
+    function renderWires() {
+      const layer = document.getElementById('wires-layer');
+      layer.innerHTML = '';
+
+      wires.forEach(w => {
+        const p1 = PINS.find(p => p.id === w.from);
+        const p2 = PINS.find(p => p.id === w.to);
+        if (!p1 || !p2) return;
+
+        const getOffset = (pin) => {
+          const dist = 55;
+          if (pin.side === 'left') return { dx: -dist, dy: 0 };
+          if (pin.side === 'right') return { dx: dist, dy: 0 };
+          if (pin.side === 'top') return { dx: 0, dy: -dist };
+          return { dx: 0, dy: dist };
+        };
+
+        const o1 = getOffset(p1);
+        const o2 = getOffset(p2);
+        const d = `M ${p1.x} ${p1.y} C ${p1.x + o1.dx} ${p1.y + o1.dy}, ${p2.x + o2.dx} ${p2.y + o2.dy}, ${p2.x} ${p2.y}`;
+
+        const outline = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        outline.setAttribute('d', d);
+        outline.setAttribute('fill', 'none');
+        outline.setAttribute('stroke', '#090d16');
+        outline.setAttribute('stroke-width', '6');
+        outline.setAttribute('stroke-linecap', 'round');
+        layer.appendChild(outline);
+
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', d);
+        path.setAttribute('fill', 'none');
+        path.setAttribute('stroke', w.color);
+        path.setAttribute('stroke-width', '3.8');
+        path.setAttribute('stroke-linecap', 'round');
+        path.setAttribute('class', 'wire-path');
+        path.addEventListener('click', (e) => {
+          e.stopPropagation();
+          removeWire(w.id);
+        });
+
+        path.addEventListener('mouseenter', (e) => {
+          showTooltip(e, {
+            comp: 'Kablo Bağlantısı',
+            label: `${p1.comp} (${p1.label}) ↔ ${p2.comp} (${p2.label})`,
+            desc: 'Kabloyu silmek için üzerine tıklayın'
+          });
+        });
+        path.addEventListener('mousemove', moveTooltip);
+        path.addEventListener('mouseleave', hideTooltip);
+
+        layer.appendChild(path);
+      });
+
+      document.getElementById('wire-counter').innerText = `Kablo: ${wires.length}`;
+      updateBoardLeds();
+      updateWiringGuide();
+    }
+
+    function removeWire(wireId) {
+      wires = wires.filter(w => w.id !== wireId);
+      renderWires();
+      validateCircuit(false);
+      showToast('🗑️ Kablo kaldırıldı.');
+    }
+
+    function clearAllWires() {
+      wires = [];
+      manualGuideStep = 0;
+      clearPinSelection();
+      renderWires();
+      isCircuitValid = false;
+      updateBoardLeds();
+      document.getElementById('circuit-badge').className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700';
+      document.getElementById('circuit-badge').innerText = 'Temizlendi';
+      document.getElementById('step-2-dot').className = 'w-2 h-2 rounded-full bg-slate-500';
+      document.getElementById('diagnostics-box').innerHTML = `<div class="text-slate-400">Tüm kablolar temizlendi. Yeni bağlantılar kurabilirsiniz.</div>`;
+      showToast('🧹 Tüm kablolar silindi.');
+    }
+
+    // =========================================================================
+    // 5. ELECTRICAL GRAPH & VALIDATION ENGINE
+    // =========================================================================
+    function getElectricalNet(includeSwitch = true) {
+      const adj = {};
+      PINS.forEach(p => adj[p.id] = new Set());
+
+      wires.forEach(w => {
+        adj[w.from].add(w.to);
+        adj[w.to].add(w.from);
+      });
+
+      if (includeSwitch) {
+        adj['sw_in'].add('sw_out');
+        adj['sw_out'].add('sw_in');
+      }
+
+      return adj;
+    }
+
+    function areConnected(adj, startPin, targetPins) {
+      const targets = Array.isArray(targetPins) ? targetPins : [targetPins];
+      const visited = new Set([startPin]);
+      const queue = [startPin];
+
+      while (queue.length > 0) {
+        const curr = queue.shift();
+        if (targets.includes(curr)) return true;
+        for (const nxt of (adj[curr] || [])) {
+          if (!visited.has(nxt)) {
+            visited.add(nxt);
+            queue.push(nxt);
+          }
+        }
+      }
+      return false;
+    }
+
+    function getDirectNeighbors(pinId) {
+      const res = [];
+      wires.forEach(w => {
+        if (w.from === pinId) res.push(w.to);
+        if (w.to === pinId) res.push(w.from);
+      });
+      return res;
+    }
+
+    function validateCircuit(showToastAlert = true) {
+      const errors = [];
+      const warnings = [];
+      const adjWhenSwitchOn = getElectricalNet(true);
+
+      const gndPins = ['lipo_neg', 'nano_gnd1', 'nano_gnd2', 'l298_gnd', 'qtr_gnd'];
+      if (areConnected(adjWhenSwitchOn, 'lipo_pos', gndPins)) {
+        errors.push({
+          title: '🚨 KISA DEVRE TEHLİKESİ!',
+          msg: '11.1V LiPo (+) hattı doğrudan GND (-) hattına bağlanmış! LiPo pil aşırı ısınır ve zarar görür. (+) ve (-) uçları ayırın.'
+        });
+      }
+
+      if (areConnected(adjWhenSwitchOn, 'nano_5v', gndPins)) {
+        errors.push({
+          title: '🚨 5V KISA DEVRE!',
+          msg: 'Arduino Nano 5V pini GND hattına bağlanmış! Kart yanabilir.'
+        });
+      }
+
+      if (areConnected(adjWhenSwitchOn, 'lipo_pos', ['nano_5v', 'qtr_vcc', 'mz80_vcc'])) {
+        errors.push({
+          title: '🔥 AŞIRI VOLTAJ HATASI (11.1V → 5V)!',
+          msg: '11.1V LiPo batarya doğrudan 5V pinine (Arduino 5V, QTR-8A VCC veya MZ80 VCC) bağlanmış! 11.1V yalnızca Güç Anahtarı üzerinden L298N 12V ve Arduino VIN pinine verilmelidir.'
+        });
+      }
+
+      const lipoPosNeighbors = getDirectNeighbors('lipo_pos');
+      if (!lipoPosNeighbors.includes('sw_in') && !lipoPosNeighbors.includes('sw_out')) {
+        if (areConnected(adjWhenSwitchOn, 'lipo_pos', ['l298_12v', 'nano_vin'])) {
+          warnings.push({
+            title: '⚠️ Güç Anahtarı Atlanmış',
+            msg: 'LiPo (+) ucunu doğrudan L298N/Arduino yerine önce Güç Anahtarı GİRİŞ pinine, anahtar ÇIKIŞ pinini de L298N 12V ve Nano VIN pinlerine bağlamalısınız.'
+          });
+        } else {
+          errors.push({
+            title: '🔋 LiPo (+) Güç Bağlantısı Eksik',
+            msg: '11.1V LiPo (BAT +) ucunu Güç Anahtarı GİRİŞ pinine bağlayın.'
+          });
+        }
+      }
+
+      if (!areConnected(adjWhenSwitchOn, 'lipo_pos', 'l298_12v')) {
+        errors.push({
+          title: '⚡ L298N 12V Beslemesi Eksik',
+          msg: 'Güç Anahtarı ÇIKIŞ pininden L298N motor sürücünün 12V girişine kablo bağlayın.'
+        });
+      }
+
+      if (!areConnected(adjWhenSwitchOn, 'lipo_pos', 'nano_vin')) {
+        errors.push({
+          title: '⚡ Arduino Nano VIN Beslemesi Eksik',
+          msg: 'Güç Anahtarı ÇIKIŞ pininden Arduino Nano kartının VIN pinine 11.1V besleme kablosu bağlayın.'
+        });
+      }
+
+      if (!areConnected(adjWhenSwitchOn, 'lipo_neg', 'l298_gnd')) {
+        errors.push({
+          title: '🔌 L298N GND Bağlantısı Eksik',
+          msg: 'LiPo (BAT -) ucunu L298N GND terminaline bağlayın.'
+        });
+      }
+      if (!areConnected(adjWhenSwitchOn, 'lipo_neg', ['nano_gnd1', 'nano_gnd2'])) {
+        errors.push({
+          title: '🔌 Ortak GND (Toprak) Eksik',
+          msg: 'Sinyallerin doğru çalışması için Arduino Nano GND pini ile L298N GND ve LiPo (-) hattını birbirine bağlayın.'
+        });
+      }
+
+      if (!areConnected(adjWhenSwitchOn, 'qtr_vcc', ['nano_5v', 'l298_5v'])) {
+        errors.push({
+          title: '📡 QTR-8A VCC Beslemesi Eksik',
+          msg: 'QTR-8A sensörünün VCC pinini Arduino Nano 5V (veya L298N 5V) pinine bağlayın.'
+        });
+      }
+      if (!areConnected(adjWhenSwitchOn, 'qtr_gnd', ['nano_gnd1', 'nano_gnd2', 'l298_gnd', 'lipo_neg'])) {
+        errors.push({
+          title: '📡 QTR-8A GND Bağlantısı Eksik',
+          msg: 'QTR-8A sensörünün GND pinini Arduino Nano GND hattına bağlayın.'
+        });
+      }
+
+      const qtrMapping = [
+        { qtr: 'qtr_d1', qLabel: 'D1', nano: 'nano_a0', nLabel: 'A0' },
+        { qtr: 'qtr_d2', qLabel: 'D2', nano: 'nano_a1', nLabel: 'A1' },
+        { qtr: 'qtr_d3', qLabel: 'D3', nano: 'nano_a2', nLabel: 'A2' },
+        { qtr: 'qtr_d4', qLabel: 'D4', nano: 'nano_a3', nLabel: 'A3' },
+        { qtr: 'qtr_d5', qLabel: 'D5', nano: 'nano_a4', nLabel: 'A4' },
+        { qtr: 'qtr_d6', qLabel: 'D6', nano: 'nano_a5', nLabel: 'A5' },
+        { qtr: 'qtr_d7', qLabel: 'D7', nano: 'nano_a6', nLabel: 'A6' },
+        { qtr: 'qtr_d8', qLabel: 'D8', nano: 'nano_a7', nLabel: 'A7' }
+      ];
+
+      qtrMapping.forEach(m => {
+        const neighbors = getDirectNeighbors(m.qtr);
+        if (neighbors.length === 0) {
+          errors.push({
+            title: `📏 QTR-8A ${m.qLabel} Pini Boşta`,
+            msg: `QTR-8A ${m.qLabel} pinini Arduino Nano ${m.nLabel} pinine bağlayın.`
+          });
+        } else if (!neighbors.includes(m.nano)) {
+          const wrongTarget = PINS.find(p => p.id === neighbors[0]);
+          errors.push({
+            title: `❌ Yanlış QTR-8A Pin Bağlantısı (${m.qLabel})`,
+            msg: `QTR-8A ${m.qLabel} pini şu an ${wrongTarget ? wrongTarget.comp + ' ' + wrongTarget.label : 'yanlış pine'} bağlı. Düzeltme: ${m.qLabel} → Arduino ${m.nLabel} bağlanmalıdır.`
+          });
+        }
+      });
+
+      if (!areConnected(adjWhenSwitchOn, 'mz80_vcc', ['nano_5v', 'l298_5v'])) {
+        errors.push({
+          title: '🚧 MZ80 Sensör VCC Beslemesi Eksik',
+          msg: 'MZ80 mesafe sensörünün VCC pinini Arduino Nano 5V pinine bağlayın.'
+        });
+      }
+      if (!areConnected(adjWhenSwitchOn, 'mz80_gnd', ['nano_gnd1', 'nano_gnd2', 'l298_gnd', 'lipo_neg'])) {
+        errors.push({
+          title: '🚧 MZ80 Sensör GND Bağlantısı Eksik',
+          msg: 'MZ80 mesafe sensörünün GND pinini ortak GND hattına bağlayın.'
+        });
+      }
+      const mz80Neighbors = getDirectNeighbors('mz80_out');
+      if (mz80Neighbors.length === 0) {
+        errors.push({
+          title: '🚧 MZ80 Sinyal (OUT) Pini Boşta',
+          msg: 'MZ80 engel sensörünün OUT pinini Arduino Nano D2 pinine bağlayın.'
+        });
+      } else if (!mz80Neighbors.includes('nano_d2')) {
+        const wrongTarget = PINS.find(p => p.id === mz80Neighbors[0]);
+        errors.push({
+          title: '❌ Yanlış MZ80 Sinyal Bağlantısı',
+          msg: `MZ80 OUT pini ${wrongTarget ? wrongTarget.comp + ' ' + wrongTarget.label : 'yanlış pine'} bağlı. Düzeltme: MZ80 OUT → Arduino D2 bağlanmalıdır.`
+        });
+      }
+
+      const l298Mapping = [
+        { lPin: 'l298_ena', lLabel: 'LNA (ENA)', nPin: 'nano_d5',  nLabel: 'D5' },
+        { lPin: 'l298_enb', lLabel: 'LNB (ENB)', nPin: 'nano_d6',  nLabel: 'D6' },
+        { lPin: 'l298_in1', lLabel: 'INT1',      nPin: 'nano_d7',  nLabel: 'D7' },
+        { lPin: 'l298_in2', lLabel: 'INT2',      nPin: 'nano_d8',  nLabel: 'D8' },
+        { lPin: 'l298_in3', lLabel: 'INT3',      nPin: 'nano_d9',  nLabel: 'D9' },
+        { lPin: 'l298_in4', lLabel: 'INT4',      nPin: 'nano_d10', nLabel: 'D10' }
+      ];
+
+      l298Mapping.forEach(m => {
+        const neighbors = getDirectNeighbors(m.lPin);
+        if (neighbors.length === 0) {
+          errors.push({
+            title: `⚙️ L298N ${m.lLabel} Bağlantısı Eksik`,
+            msg: `L298N ${m.lLabel} pinini Arduino Nano ${m.nLabel} pinine bağlayın.`
+          });
+        } else if (!neighbors.includes(m.nPin)) {
+          const wrongTarget = PINS.find(p => p.id === neighbors[0]);
+          errors.push({
+            title: `❌ Yanlış L298N Kontrol Pini (${m.lLabel})`,
+            msg: `L298N ${m.lLabel} pini ${wrongTarget ? wrongTarget.comp + ' ' + wrongTarget.label : 'yanlış pine'} bağlı. Düzeltme: ${m.lLabel} → Arduino ${m.nLabel} olmalıdır.`
+          });
+        }
+      });
+
+      const leftMotorNeighbors = [...getDirectNeighbors('ml_pos'), ...getDirectNeighbors('ml_neg')];
+      if (!leftMotorNeighbors.includes('l298_out1') || !leftMotorNeighbors.includes('l298_out2')) {
+        errors.push({
+          title: '🛞 Sol Motor Bağlantısı Eksik/Hatalı',
+          msg: 'Sol sarı motorun uçlarını L298N OUT1 ve OUT2 klemenslerine bağlayın.'
+        });
+      }
+
+      const rightMotorNeighbors = [...getDirectNeighbors('mr_pos'), ...getDirectNeighbors('mr_neg')];
+      if (!rightMotorNeighbors.includes('l298_out3') || !rightMotorNeighbors.includes('l298_out4')) {
+        errors.push({
+          title: '🛞 Sağ Motor Bağlantısı Eksik/Hatalı',
+          msg: 'Sağ sarı motorun uçlarını L298N OUT3 ve OUT4 klemenslerine bağlayın.'
+        });
+      }
+
+      const box = document.getElementById('diagnostics-box');
+      const badge = document.getElementById('circuit-badge');
+      const step2Dot = document.getElementById('step-2-dot');
+
+      if (errors.length === 0 && warnings.length === 0) {
+        isCircuitValid = true;
+        badge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+        badge.innerText = '✅ Devre Kusursuz';
+        step2Dot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+
+        box.innerHTML = `
+          <div class="p-2.5 rounded-lg bg-emerald-950/60 border border-emerald-500/40 text-emerald-200">
+            <div class="font-bold text-emerald-300 mb-1">🎉 Tebrikler! Tüm Elektronik Bağlantılar Doğru!</div>
+            <p class="text-[11px] text-emerald-100/90">QTR-8A (A0–A7), MZ80 (D2), L298N (D5–D10), motorlar, güç anahtarı ve 11.1V LiPo batarya hatasız bağlandı. Şimdi 2. Ekrana geçip kodu yazabilir ve yükleyebilirsiniz.</p>
+          </div>`;
+        if (showToastAlert) showToast('✅ Harika! Devre bağlantıları %100 doğru.');
+      } else {
+        isCircuitValid = false;
+        badge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/40';
+        badge.innerText = `${errors.length} Hata, ${warnings.length} Uyarı`;
+        step2Dot.className = 'w-2 h-2 rounded-full bg-rose-500';
+
+        let html = '';
+        errors.forEach(err => {
+          html += `
+            <div class="p-2 rounded-lg bg-rose-950/60 border border-rose-500/40 text-rose-200">
+              <div class="font-bold text-rose-300">${err.title}</div>
+              <div class="text-[11px] text-rose-100/90 mt-0.5">${err.msg}</div>
+            </div>`;
+        });
+        warnings.forEach(warn => {
+          html += `
+            <div class="p-2 rounded-lg bg-amber-950/60 border border-amber-500/40 text-amber-200">
+              <div class="font-bold text-amber-300">${warn.title}</div>
+              <div class="text-[11px] text-amber-100/90 mt-0.5">${warn.msg}</div>
+            </div>`;
+        });
+        box.innerHTML = html;
+        if (showToastAlert) showToast(`⚠️ Devrede ${errors.length} hata tespit edildi. Sağ paneldeki uyarıları inceleyin.`);
+      }
+
+      updateBoardLeds();
+      return isCircuitValid;
+    }
+
+    // =========================================================================
+    // 6. AUTO-WIRE SOLUTION
+    // =========================================================================
+    function autoWireCorrectCircuit() {
+      wires = [
+        { id: 'aw1',  from: 'lipo_pos', to: 'sw_in',     color: '#ef4444' },
+        { id: 'aw2',  from: 'sw_out',   to: 'l298_12v',  color: '#ef4444' },
+        { id: 'aw3',  from: 'sw_out',   to: 'nano_vin',  color: '#ef4444' },
+        { id: 'aw4',  from: 'lipo_neg', to: 'l298_gnd',  color: '#1e293b' },
+        { id: 'aw5',  from: 'l298_gnd', to: 'nano_gnd2', color: '#1e293b' },
+
+        { id: 'aw6',  from: 'qtr_vcc',  to: 'nano_5v',   color: '#ef4444' },
+        { id: 'aw7',  from: 'qtr_gnd',  to: 'nano_gnd1', color: '#1e293b' },
+        { id: 'aw8',  from: 'qtr_d1',   to: 'nano_a0',   color: '#eab308' },
+        { id: 'aw9',  from: 'qtr_d2',   to: 'nano_a1',   color: '#22c55e' },
+        { id: 'aw10', from: 'qtr_d3',   to: 'nano_a2',   color: '#3b82f6' },
+        { id: 'aw11', from: 'qtr_d4',   to: 'nano_a3',   color: '#f97316' },
+        { id: 'aw12', from: 'qtr_d5',   to: 'nano_a4',   color: '#eab308' },
+        { id: 'aw13', from: 'qtr_d6',   to: 'nano_a5',   color: '#22c55e' },
+        { id: 'aw14', from: 'qtr_d7',   to: 'nano_a6',   color: '#3b82f6' },
+        { id: 'aw15', from: 'qtr_d8',   to: 'nano_a7',   color: '#f97316' },
+
+        { id: 'aw15b', from: 'mz80_vcc', to: 'nano_5v',   color: '#ef4444' },
+        { id: 'aw15c', from: 'mz80_gnd', to: 'nano_gnd1', color: '#1e293b' },
+        { id: 'aw15d', from: 'mz80_out', to: 'nano_d2',   color: '#eab308' },
+
+        { id: 'aw16', from: 'l298_ena', to: 'nano_d5',   color: '#f97316' },
+        { id: 'aw17', from: 'l298_enb', to: 'nano_d6',   color: '#f97316' },
+        { id: 'aw18', from: 'l298_in1', to: 'nano_d7',   color: '#3b82f6' },
+        { id: 'aw19', from: 'l298_in2', to: 'nano_d8',   color: '#22c55e' },
+        { id: 'aw20', from: 'l298_in3', to: 'nano_d9',   color: '#eab308' },
+        { id: 'aw21', from: 'l298_in4', to: 'nano_d10',  color: '#3b82f6' },
+
+        { id: 'aw22', from: 'l298_out1', to: 'ml_pos',   color: '#ef4444' },
+        { id: 'aw23', from: 'l298_out2', to: 'ml_neg',   color: '#1e293b' },
+        { id: 'aw24', from: 'l298_out3', to: 'mr_pos',   color: '#ef4444' },
+        { id: 'aw25', from: 'l298_out4', to: 'mr_neg',   color: '#1e293b' }
+      ];
+
+      clearPinSelection();
+      renderWires();
+      validateCircuit(true);
+    }
+
+    // =========================================================================
+    // 7. USB CABLE & POWER SWITCH INTERACTIONS
+    // =========================================================================
+    function toggleUsbCable() {
+      isUsbConnected = !isUsbConnected;
+      const usbGroup = document.getElementById('usb-cable-group');
+      const usbIndicator = document.getElementById('usb-indicator');
+      const usbBtnText = document.getElementById('usb-btn-text');
+      const usbLabel = document.getElementById('usb-status-label');
+
+      const usbIndCoding = document.getElementById('usb-indicator-coding');
+      const usbTextCoding = document.getElementById('usb-btn-text-coding');
+
+      if (isUsbConnected) {
+        usbGroup.setAttribute('opacity', '1');
+        usbIndicator.className = 'w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]';
+        usbBtnText.innerText = 'USB Bağlı (Çıkar)';
+        if (usbIndCoding) usbIndCoding.className = 'w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]';
+        if (usbTextCoding) usbTextCoding.innerText = 'USB Bağlı';
+        usbLabel.textContent = 'USB Bağlı (5V)';
+        usbLabel.setAttribute('fill', '#34d399');
+        showToast('🔌 USB kablosu bilgisayara bağlandı. Port seçebilirsiniz.');
+      } else {
+        usbGroup.setAttribute('opacity', '0.25');
+        usbIndicator.className = 'w-2 h-2 rounded-full bg-rose-500';
+        usbBtnText.innerText = 'USB Kablosunu Tak';
+        if (usbIndCoding) usbIndCoding.className = 'w-2 h-2 rounded-full bg-rose-500';
+        if (usbTextCoding) usbTextCoding.innerText = 'USB Tak';
+        usbLabel.textContent = 'USB Bağlı Değil';
+        usbLabel.setAttribute('fill', '#94a3b8');
+        document.getElementById('port-select').value = '';
+        showToast('🔌 USB kablosu çıkarıldı.');
+      }
+      updateBoardLeds();
+    }
+
+    function togglePowerSwitch() {
+      isSwitchOn = !isSwitchOn;
+      const knob = document.getElementById('switch-knob');
+      const text = document.getElementById('switch-state-text');
+
+      if (isSwitchOn) {
+        knob.setAttribute('x', '76');
+        knob.setAttribute('fill', '#22c55e');
+        text.textContent = 'DURUM: AÇIK (ON)';
+        text.setAttribute('fill', '#4ade80');
+        showToast('⚡ 11.1V Güç Anahtarı AÇILDI.');
+      } else {
+        knob.setAttribute('x', '46');
+        knob.setAttribute('fill', '#ef4444');
+        text.textContent = 'DURUM: KAPALI (OFF)';
+        text.setAttribute('fill', '#fbbf24');
+        showToast('🛑 11.1V Güç Anahtarı KAPATILDI.');
+      }
+      updateBoardLeds();
+      updateTrackBanner();
+    }
+
+    function updateBoardLeds() {
+      const adj = getElectricalNet(isSwitchOn);
+      const hasShort = areConnected(adj, 'lipo_pos', ['lipo_neg', 'nano_gnd1', 'nano_gnd2', 'l298_gnd', 'qtr_gnd']);
+
+      const l298Powered = !hasShort && isSwitchOn &&
+        areConnected(adj, 'lipo_pos', 'l298_12v') &&
+        areConnected(adj, 'lipo_neg', 'l298_gnd');
+
+      const nanoBatteryPowered = !hasShort && isSwitchOn &&
+        areConnected(adj, 'lipo_pos', 'nano_vin') &&
+        areConnected(adj, 'lipo_neg', ['nano_gnd1', 'nano_gnd2']);
+
+      const nanoPowered = isUsbConnected || nanoBatteryPowered;
+
+      const l298Led = document.getElementById('l298n-pwr-led');
+      l298Led.setAttribute('fill', l298Powered ? '#ef4444' : '#1e293b');
+
+      const nanoLed = document.getElementById('nano-pwr-led');
+      nanoLed.setAttribute('fill', nanoPowered ? '#22c55e' : '#1e293b');
+    }
+
+    // =========================================================================
+    // 8. ARDUINO IDE PORT & STUDENT CODE UPLOAD SIMULATION
+    // =========================================================================
+    function logIde(msg, type = 'info') {
+      const consoleBox = document.getElementById('ide-console');
+      const colorClass =
+        type === 'error' ? 'text-rose-400 font-semibold' :
+        type === 'warn'  ? 'text-amber-300' :
+        type === 'success' ? 'text-emerald-400 font-semibold' :
+        'text-slate-300';
+      consoleBox.innerHTML += `<div class="${colorClass}">${msg}</div>`;
+      consoleBox.scrollTop = consoleBox.scrollHeight;
+    }
+
+    function onPortChange() {
+      const port = document.getElementById('port-select').value;
+      if (port && !isUsbConnected) {
+        logIde(`⚠️ Uyarı: ${port} seçildi ancak USB kablosu Arduino Nano'ya takılı değil!`, 'warn');
+      } else if (port) {
+        logIde(`ℹ️ Kart: Arduino Nano | Port: ${port} seçildi.`, 'info');
+      }
+    }
+
+    function parseStudentArduinoCode(codeText) {
+      const openBraces = (codeText.match(/\{/g) || []).length;
+      const closeBraces = (codeText.match(/\}/g) || []).length;
+      if (openBraces !== closeBraces) {
+        return { ok: false, error: `Derleme Hatası: Süslü parantez '{' (${openBraces}) ve '}' (${closeBraces}) sayıları eşleşmiyor!` };
+      }
+      if (!/void\s+setup\s*\(/.test(codeText) || !/void\s+loop\s*\(/.test(codeText)) {
+        return { ok: false, error: `Derleme Hatası: 'void setup()' veya 'void loop()' fonksiyonu bulunamadı!` };
+      }
+
+      const extractInt = (regex, fallback) => {
+        const m = codeText.match(regex);
+        return m ? parseInt(m[1], 10) : fallback;
+      };
+      const extractFloat = (regex, fallback) => {
+        const m = codeText.match(regex);
+        return m ? parseFloat(m[1]) : fallback;
+      };
+
+      const ena = extractInt(/\bENA\s*=\s*(\d+)/, 5);
+      const enb = extractInt(/\bENB\s*=\s*(\d+)/, 6);
+      const in1 = extractInt(/\bIN1\s*=\s*(\d+)/, 7);
+      const in2 = extractInt(/\bIN2\s*=\s*(\d+)/, 8);
+      const in3 = extractInt(/\bIN3\s*=\s*(\d+)/, 9);
+      const in4 = extractInt(/\bIN4\s*=\s*(\d+)/, 10);
+      const mz80Pin = extractInt(/\bMZ80_PIN\s*=\s*(\d+)/, 2);
+
+      const esikDeger = extractInt(/\besikDeger\s*=\s*(\d+)/, 400);
+      const tabanHiz = Math.max(0, Math.min(255, extractInt(/\btabanHiz\s*=\s*(\d+)/, 150)));
+      const kp = extractFloat(/\bkp\s*=\s*([0-9.]+)/, 0.45);
+      const kd = extractFloat(/\bkd\s*=\s*([0-9.]+)/, 0.00);
+      const ki = extractFloat(/\bki\s*=\s*([0-9.]+)/, 0.00);
+      const aramaHizi = Math.max(0, Math.min(255, extractInt(/\baramaHizi\s*=\s*(\d+)/, 95)));
+
+      const invertLineLogic = /sensorValues\s*\[\s*i\s*\]\s*>\s*esikDeger/.test(codeText);
+      const invertSteering = /solHiz\s*=\s*constrain\s*\(\s*tabanHiz\s*-\s*duzeltme/.test(codeText);
+      const activeCodeWithoutComments = codeText.replace(/\/\/.*$/gm, '');
+      const disableMz80 = !/digitalRead\s*\(\s*MZ80_PIN\s*\)/.test(activeCodeWithoutComments);
+
+      return {
+        ok: true,
+        firmware: {
+          ena, enb, in1, in2, in3, in4, mz80Pin,
+          esikDeger, tabanHiz, kp, kd, ki, aramaHizi,
+          invertLineLogic, invertSteering, disableMz80
+        }
+      };
+    }
+
+    function uploadCodeToBoard() {
+      const consoleBox = document.getElementById('ide-console');
+      consoleBox.innerHTML = '';
+      const port = document.getElementById('port-select').value;
+      const board = document.getElementById('board-select').value;
+
+      if (!hasUnlockedFreeEdit) {
+        const missingSections = [];
+        CODING_LESSONS.forEach((lesson, idx) => {
+          if (!completedLessons[idx]) {
+            missingSections.push(lesson.shortName);
+          }
+        });
+
+        if (missingSections.length > 0) {
+          logIde(`❌ Eksik Kod Adımları: Karta yükleme yapabilmek için önce tüm ${CODING_LESSONS.length} alt bölümü tamamlamalısınız.`, 'error');
+          logIde(`⚠️ Kalan adımlar: ${missingSections.join(', ')}`, 'warn');
+          showToast('⚠️ Önce tüm kod adımlarını tek sayfada yazıp tamamlayın!');
+          return;
+        }
+      }
+
+      const studentCode = document.getElementById('student-typing-area').value;
+      const compiled = parseStudentArduinoCode(studentCode);
+      if (!compiled.ok) {
+        logIde(`❌ ${compiled.error}`, 'error');
+        showToast('❌ Kod derlenemedi! Konsoldaki hatayı kontrol edin.');
+        return;
+      }
+
+      if (!isUsbConnected) {
+        logIde('❌ Hata: Arduino Nano USB kablosu bağlı değil! "USB Tak" butonuna basın.', 'error');
+        showToast('❌ USB kablosu takılı değil!');
+        return;
+      }
+
+      if (!port) {
+        logIde('❌ avrdude: ser_open(): can\'t open device: Port seçilmedi! Lütfen "Port Seçimi" menüsünden COM portu seçin.', 'error');
+        showToast('❌ Port seçilmedi! Yükleme başarısız.');
+        return;
+      }
+
+      if (board !== 'nano') {
+        logIde('⚠️ Uyarı: Seçili kart Arduino Uno, bağlı donanım Arduino Nano. Yine de deneniyor...', 'warn');
+      }
+
+      validateCircuit(false);
+      if (!isCircuitValid) {
+        logIde('⚠️ Uyarı: Devre bağlantılarında eksik veya hata var! Kod karta yüklenecek ancak robot pistte hatalı çalışabilir.', 'warn');
+      }
+
+      const btn = document.getElementById('btn-upload');
+      const progWrap = document.getElementById('upload-progress-wrap');
+      const progBar = document.getElementById('upload-progress-bar');
+      const stageText = document.getElementById('upload-stage-text');
+      const pctText = document.getElementById('upload-percent');
+
+      btn.disabled = true;
+      btn.classList.add('opacity-60');
+      progWrap.classList.remove('hidden');
+
+      logIde(`🔨 Öğrenci çizimi derleniyor (Hız=${compiled.firmware.tabanHiz}, Kp=${compiled.firmware.kp}, Arama=${compiled.firmware.aramaHizi})...`, 'info');
+      stageText.innerText = 'Çizim derleniyor...';
+      progBar.style.width = '30%';
+      pctText.innerText = '30%';
+
+      setTimeout(() => {
+        logIde(`📤 ${port} portu üzerinden ATmega328P işlemcisine yükleniyor...`, 'info');
+        stageText.innerText = 'Karta yükleniyor...';
+        progBar.style.width = '75%';
+        pctText.innerText = '75%';
+
+        const txLed = document.getElementById('nano-tx-led');
+        txLed.setAttribute('fill', '#38bdf8');
+        setTimeout(() => txLed.setAttribute('fill', '#1e293b'), 500);
+      }, 650);
+
+      setTimeout(() => {
+        progBar.style.width = '100%';
+        pctText.innerText = '100%';
+        stageText.innerText = 'Yükleme tamamlandı!';
+        btn.disabled = false;
+        btn.classList.remove('opacity-60');
+
+        isCodeUploaded = true;
+        uploadedFirmware = compiled.firmware;
+
+        const speedSlider = document.getElementById('base-speed-slider');
+        if (speedSlider) {
+          speedSlider.value = uploadedFirmware.tabanHiz;
+          document.getElementById('speed-val-label').innerText = uploadedFirmware.tabanHiz;
+        }
+
+        document.getElementById('step-3-dot').className = 'w-2 h-2 rounded-full bg-emerald-400';
+
+        const pidBadge = document.getElementById('pid-live-badge');
+        if (pidBadge) {
+          pidBadge.innerText = `Kp:${uploadedFirmware.kp.toFixed(2)} | Arama:${uploadedFirmware.aramaHizi}`;
+        }
+
+        logIde(`✅ Yazdığınız kod başarıyla karta yüklendi! (Hız=${uploadedFirmware.tabanHiz}, Kp=${uploadedFirmware.kp}, Arama=${uploadedFirmware.aramaHizi})`, 'success');
+        if (uploadedFirmware.ena !== 5 || uploadedFirmware.enb !== 6 || uploadedFirmware.in1 !== 7 || uploadedFirmware.in2 !== 8 || uploadedFirmware.in3 !== 9 || uploadedFirmware.in4 !== 10 || uploadedFirmware.mz80Pin !== 2) {
+          logIde(`⚠️ Dikkat: Koddaki pin numaraları devre şemasındaki (D2, D5-D10) pinlerle uyuşmuyor!`, 'warn');
+        }
+        showToast('🎉 Yazdığınız kod Arduino Nano\'ya başarıyla yüklendi!');
+        updateTrackBanner();
+      }, 1400);
+    }
+
+    // =========================================================================
+    // 9. MODALS & TRACK CONTROLS
+    // =========================================================================
+    function openPinoutModal() {
+      document.getElementById('pinout-modal').classList.remove('hidden');
+    }
+    function closePinoutModal() {
+      document.getElementById('pinout-modal').classList.add('hidden');
+    }
+
+    function toggleTrackSwitchFromModal() {
+      togglePowerSwitch();
+      updateTrackBanner();
+    }
+
+    function toggleObstacle() {
+      isObstaclePresent = !isObstaclePresent;
+      updateObstacleUI();
+      if (!isObstaclePresent) {
+        showToast('🟢 Engel kaldırıldı! MZ80 D2 = HIGH (1) — Robot harekete geçiyor.');
+      } else {
+        showToast('🛑 Robotun önüne engel konuldu! MZ80 D2 = LOW (0) — Robot durdu.');
+      }
+    }
+
+    function updateObstacleUI() {
+      const topD2Badge = document.getElementById('top-d2-badge');
+      const topD2Box = document.getElementById('top-pin-box-d2');
+      const topD2Val = document.getElementById('top-pin-val-d2');
+      const subText = document.getElementById('mz80-status-sub');
+      const btn = document.getElementById('btn-toggle-obstacle');
+
+      if (isObstaclePresent) {
+        topD2Badge.innerText = '0 (ENGEL VAR)';
+        topD2Badge.className = 'text-rose-400';
+        topD2Box.className = 'bg-rose-950/70 border border-rose-500/50 rounded-lg py-1 px-1 transition-colors';
+        topD2Val.innerText = 'LOW (0)';
+        topD2Val.className = 'text-rose-400 font-bold mt-0.5';
+        subText.innerText = 'Robot önünde engel var (D2 = LOW)';
+        subText.className = 'text-[10px] text-rose-400';
+        btn.innerText = 'Engeli Kaldır';
+        btn.className = 'px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold shadow transition';
+      } else {
+        topD2Badge.innerText = '1 (YOL AÇIK)';
+        topD2Badge.className = 'text-emerald-400';
+        topD2Box.className = 'bg-emerald-950/70 border border-emerald-500/50 rounded-lg py-1 px-1 transition-colors';
+        topD2Val.innerText = 'HIGH (1)';
+        topD2Val.className = 'text-emerald-400 font-bold mt-0.5';
+        subText.innerText = 'Engel kalktı, yol açık (D2 = HIGH)';
+        subText.className = 'text-[10px] text-emerald-400';
+        btn.innerText = 'Engel Koy';
+        btn.className = 'px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold shadow transition';
+      }
+    }
+
+    function selectTrack(trackId) {
+      currentTrackId = trackId;
+      const btn1 = document.getElementById('btn-track-1');
+      const btn2 = document.getElementById('btn-track-2');
+      const btn3 = document.getElementById('btn-track-3');
+      const btn4 = document.getElementById('btn-track-4');
+      const btn5 = document.getElementById('btn-track-5');
+      const activeCls = 'px-2.5 py-1 rounded-lg bg-sky-600 text-white font-semibold transition';
+      const inactiveCls = 'px-2.5 py-1 rounded-lg text-slate-300 hover:text-white font-semibold transition';
+      btn1.className = trackId === 1 ? activeCls : inactiveCls;
+      btn2.className = trackId === 2 ? activeCls : inactiveCls;
+      btn3.className = trackId === 3 ? activeCls : inactiveCls;
+      btn4.className = trackId === 4 ? activeCls : inactiveCls;
+      btn5.className = trackId === 5 ? activeCls : inactiveCls;
+      resetRobotOnTrack();
+      const labels = {
+        1: '🏁 1. Standart Oval Pist seçildi.',
+        2: '🏁 2. Çok Açılı & Virajlı Pist seçildi.',
+        3: '🏁 3. 90° Dik Açılar Pisti seçildi.',
+        4: '🏁 4. Görsel Pist (Başlangıç Noktalı Parkur) seçildi.',
+        5: '🏁 5. Masa Pisti (Üst U & S Kıvrımlı Parkur) seçildi.'
+      };
+      showToast(labels[trackId]);
+    }
+
+    function demoAutoRun() {
+      if (!isCircuitValid) {
+        autoWireCorrectCircuit();
+      }
+      if (!isUsbConnected) {
+        toggleUsbCable();
+      }
+      const typingArea = document.getElementById('student-typing-area');
+      if (typingArea && typingArea.value.trim() === '') {
+        typingArea.value = DEFAULT_ARDUINO_CODE;
+        hasUnlockedFreeEdit = true;
+        completedLessons.fill(true);
+        evaluateContinuousTypingProgress(false);
+      }
+      if (!isCodeUploaded) {
+        isCodeUploaded = true;
+        document.getElementById('step-3-dot').className = 'w-2 h-2 rounded-full bg-emerald-400';
+        logIde('✅ Örnek simülasyon modu: Kod otomatik yüklendi. Dilerseniz 2. ekranda parametreleri değiştirebilirsiniz.', 'success');
+      }
+      if (!isSwitchOn) {
+        togglePowerSwitch();
+      }
+      isObstaclePresent = false;
+      updateObstacleUI();
+      resetRobotOnTrack();
+      updateTrackBanner();
+      showToast('🚀 Örnek simülasyon başladı! Engel kalktı, robot beyaz çizgiyi izliyor.');
+    }
+
+    function updateTrackBanner() {
+      const banner = document.getElementById('track-alert-banner');
+      const status = getHardwareSimulationStatus();
+
+      if (!status.hasAnyPower) {
+        banner.classList.remove('hidden');
+        banner.innerHTML = '🔌 <strong>Güç Yok:</strong> Devrede güç akışı yok. Güç anahtarını <strong>AÇIK (ON)</strong> konumuna getirin veya <strong>"Örnek Simülasyonu Başlat"</strong> butonuna basın.';
+      } else if (!isCodeUploaded) {
+        banner.classList.remove('hidden');
+        banner.innerHTML = '💾 <strong>Kod Yüklü Değil:</strong> Arduino Nano içerisinde henüz yazılım yüklü değil! 2. Ekrana geçip 12 alt bölümü yazarak kodu yükleyin.';
+      } else if (!isCircuitValid) {
+        banner.classList.remove('hidden');
+        banner.innerHTML = '⚠️ <strong>Hatalı/Eksik Kablolama Algılandı:</strong> Robot mevcut fiziksel kablo bağlantılarına göre hareket ediyor (ters motor veya çapraz sensör bağlantısı sapmaya yol açabilir).';
+      } else {
+        banner.classList.add('hidden');
+      }
+    }
+
+    // =========================================================================
+    // 10. LINE-FOLLOWER PHYSICS & CANVAS RENDERER (5 TRACKS)
+    // =========================================================================
+    const TRACK2_POINTS = [
+      { x: 85,  y: 65 },
+      { x: 265, y: 65 },
+      { x: 265, y: 155 },
+      { x: 405, y: 155 },
+      { x: 475, y: 85 },
+      { x: 540, y: 150 },
+      { x: 540, y: 335 },
+      { x: 425, y: 335 },
+      { x: 392, y: 318 },
+      { x: 368, y: 282 },
+      { x: 342, y: 242 },
+      { x: 312, y: 222 },
+      { x: 278, y: 222 },
+      { x: 248, y: 242 },
+      { x: 222, y: 282 },
+      { x: 198, y: 318 },
+      { x: 165, y: 335 },
+      { x: 85,  y: 335 },
+      { x: 85,  y: 65 }
+    ];
+
+    const TRACK3_POINTS = [
+      { x: 75,  y: 60 },
+      { x: 255, y: 60 },
+      { x: 255, y: 155 },
+      { x: 525, y: 155 },
+      { x: 525, y: 340 },
+      { x: 375, y: 340 },
+      { x: 375, y: 245 },
+      { x: 215, y: 245 },
+      { x: 215, y: 340 },
+      { x: 75,  y: 340 },
+      { x: 75,  y: 60 }
+    ];
+
+    const TRACK4_POINTS = [
+      { x: 515, y: 78 },
+      { x: 515, y: 312 },
+      { x: 511, y: 326 },
+      { x: 500, y: 336 },
+      { x: 486, y: 340 },
+      { x: 64,  y: 340 },
+      { x: 64,  y: 92 },
+      { x: 68,  y: 78 },
+      { x: 78,  y: 68 },
+      { x: 92,  y: 64 },
+      { x: 192, y: 64 },
+      { x: 206, y: 68 },
+      { x: 216, y: 78 },
+      { x: 220, y: 92 },
+      { x: 220, y: 186 },
+      { x: 224, y: 200 },
+      { x: 234, y: 210 },
+      { x: 248, y: 214 },
+      { x: 294, y: 214 },
+      { x: 308, y: 210 },
+      { x: 318, y: 200 },
+      { x: 322, y: 186 },
+      { x: 322, y: 86 },
+      { x: 326, y: 72 },
+      { x: 336, y: 62 },
+      { x: 350, y: 58 },
+      { x: 404, y: 58 },
+      { x: 418, y: 62 },
+      { x: 428, y: 72 },
+      { x: 432, y: 86 },
+      { x: 432, y: 146 },
+      { x: 436, y: 160 },
+      { x: 446, y: 170 },
+      { x: 460, y: 174 },
+      { x: 488, y: 174 },
+      { x: 502, y: 178 },
+      { x: 511, y: 188 },
+      { x: 515, y: 204 }
+    ];
+
+    const TRACK5_POINTS = [
+      { x: 552, y: 342 },
+      { x: 95,  y: 342 },
+      { x: 78,  y: 338 },
+      { x: 68,  y: 326 },
+      { x: 65,  y: 310 },
+      { x: 65,  y: 78 },
+      { x: 69,  y: 62 },
+      { x: 80,  y: 52 },
+      { x: 96,  y: 48 },
+      { x: 182, y: 48 },
+      { x: 196, y: 52 },
+      { x: 204, y: 62 },
+      { x: 206, y: 76 },
+      { x: 206, y: 96 },
+      { x: 210, y: 108 },
+      { x: 222, y: 114 },
+      { x: 365, y: 114 },
+      { x: 378, y: 108 },
+      { x: 384, y: 94 },
+      { x: 384, y: 72 },
+      { x: 389, y: 58 },
+      { x: 402, y: 50 },
+      { x: 472, y: 50 },
+      { x: 488, y: 55 },
+      { x: 498, y: 68 },
+      { x: 502, y: 84 },
+      { x: 502, y: 128 },
+      { x: 498, y: 144 },
+      { x: 486, y: 154 },
+      { x: 470, y: 158 },
+      { x: 282, y: 158 },
+      { x: 264, y: 163 },
+      { x: 252, y: 176 },
+      { x: 250, y: 194 },
+      { x: 256, y: 210 },
+      { x: 272, y: 218 },
+      { x: 476, y: 238 },
+      { x: 494, y: 245 },
+      { x: 505, y: 260 },
+      { x: 506, y: 278 },
+      { x: 496, y: 292 },
+      { x: 478, y: 298 },
+      { x: 382, y: 298 },
+      { x: 366, y: 304 },
+      { x: 356, y: 318 },
+      { x: 352, y: 334 },
+      { x: 342, y: 342 }
+    ];
+
+    function getHardwareSimulationStatus() {
+      const adj = getElectricalNet(isSwitchOn);
+      const hasShort = areConnected(adj, 'lipo_pos', ['lipo_neg', 'nano_gnd1', 'nano_gnd2', 'l298_gnd', 'qtr_gnd']);
+
+      const l298Powered = !hasShort && isSwitchOn &&
+        areConnected(adj, 'lipo_pos', 'l298_12v') &&
+        areConnected(adj, 'lipo_neg', 'l298_gnd');
+
+      const nanoBatteryPowered = !hasShort && isSwitchOn &&
+        areConnected(adj, 'lipo_pos', 'nano_vin') &&
+        areConnected(adj, 'lipo_neg', ['nano_gnd1', 'nano_gnd2']);
+
+      const nanoPowered = !hasShort && (isUsbConnected || nanoBatteryPowered);
+      const qtrPowered = nanoPowered &&
+        areConnected(adj, 'qtr_vcc', ['nano_5v', 'l298_5v']) &&
+        areConnected(adj, 'qtr_gnd', ['nano_gnd1', 'nano_gnd2', 'l298_gnd', 'lipo_neg']);
+      const mz80Powered = nanoPowered &&
+        areConnected(adj, 'mz80_vcc', ['nano_5v', 'l298_5v']) &&
+        areConnected(adj, 'mz80_gnd', ['nano_gnd1', 'nano_gnd2', 'l298_gnd', 'lipo_neg']);
+
+      const analogMap = ['nano_a0', 'nano_a1', 'nano_a2', 'nano_a3', 'nano_a4', 'nano_a5', 'nano_a6', 'nano_a7'].map(aPin => {
+        const neighbors = getDirectNeighbors(aPin);
+        const qtrPin = neighbors.find(n => n.startsWith('qtr_d'));
+        return qtrPin ? parseInt(qtrPin.replace('qtr_d', ''), 10) - 1 : -1;
+      });
+
+      const mz80ConnectedToD2 = getDirectNeighbors(`nano_d${uploadedFirmware.mz80Pin}`).includes('mz80_out');
+
+      const enaConnected = getDirectNeighbors('l298_ena').includes(`nano_d${uploadedFirmware.ena}`);
+      const enbConnected = getDirectNeighbors('l298_enb').includes(`nano_d${uploadedFirmware.enb}`);
+      const in1Connected = getDirectNeighbors('l298_in1').includes(`nano_d${uploadedFirmware.in1}`);
+      const in2Connected = getDirectNeighbors('l298_in2').includes(`nano_d${uploadedFirmware.in2}`);
+      const in3Connected = getDirectNeighbors('l298_in3').includes(`nano_d${uploadedFirmware.in3}`);
+      const in4Connected = getDirectNeighbors('l298_in4').includes(`nano_d${uploadedFirmware.in4}`);
+
+      const checkMotorChannel = (outA, outB) => {
+        const mlPosN = getDirectNeighbors('ml_pos');
+        const mlNegN = getDirectNeighbors('ml_neg');
+        if (mlPosN.includes(outA) && mlNegN.includes(outB)) return { motor: 'left', dir: 1 };
+        if (mlPosN.includes(outB) && mlNegN.includes(outA)) return { motor: 'left', dir: -1 };
+
+        const mrPosN = getDirectNeighbors('mr_pos');
+        const mrNegN = getDirectNeighbors('mr_neg');
+        if (mrPosN.includes(outA) && mrNegN.includes(outB)) return { motor: 'right', dir: 1 };
+        if (mrPosN.includes(outB) && mrNegN.includes(outA)) return { motor: 'right', dir: -1 };
+        return null;
+      };
+
+      const chA = (l298Powered && enaConnected && in1Connected && in2Connected) ? checkMotorChannel('l298_out1', 'l298_out2') : null;
+      const chB = (l298Powered && enbConnected && in3Connected && in4Connected) ? checkMotorChannel('l298_out3', 'l298_out4') : null;
+
+      return {
+        hasAnyPower: l298Powered || nanoPowered,
+        l298Powered,
+        nanoPowered,
+        qtrPowered,
+        mz80Powered,
+        mz80ConnectedToD2,
+        analogMap,
+        chA,
+        chB
+      };
+    }
+
+    function resetRobotOnTrack() {
+      pidLastError = 0;
+      pidIntegral = 0;
+      pidLastDir = 1;
+      offTrackFrames = 0;
+
+      if (currentTrackId === 1) {
+        robot.x = 240;
+        robot.y = 72;
+        robot.angle = 0;
+      } else if (currentTrackId === 2) {
+        robot.x = 125;
+        robot.y = 65;
+        robot.angle = 0;
+      } else if (currentTrackId === 3) {
+        robot.x = 125;
+        robot.y = 60;
+        robot.angle = 0;
+      } else if (currentTrackId === 4) {
+        robot.x = 515;
+        robot.y = 148;
+        robot.angle = Math.PI / 2;
+      } else {
+        robot.x = 435;
+        robot.y = 342;
+        robot.angle = Math.PI;
+      }
+    }
+
+    function distToSegment(px, py, x1, y1, x2, y2) {
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      const lenSq = dx * dx + dy * dy;
+      let t = lenSq === 0 ? 0 : ((px - x1) * dx + (py - y1) * dy) / lenSq;
+      t = Math.max(0, Math.min(1, t));
+      return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+    }
+
+    function isPointOnWhiteLine(px, py) {
+      if (currentTrackId === 1) {
+        const cx = 300, cy = 200, rx = 215, ry = 128;
+        const normDist = Math.sqrt(Math.pow((px - cx) / rx, 2) + Math.pow((py - cy) / ry, 2));
+        return Math.abs(normDist - 1.0) < 0.085;
+      } else {
+        const pts = currentTrackId === 2 ? TRACK2_POINTS : currentTrackId === 3 ? TRACK3_POINTS : currentTrackId === 4 ? TRACK4_POINTS : TRACK5_POINTS;
+        for (let i = 0; i < pts.length - 1; i++) {
+          const p1 = pts[i];
+          const p2 = pts[i + 1];
+          if (distToSegment(px, py, p1.x, p1.y, p2.x, p2.y) <= 10.5) {
+            return true;
+          }
+        }
+        return false;
+      }
+    }
+
+    const trackCanvas = document.getElementById('track-canvas');
+    function getCanvasCoords(e) {
+      const rect = trackCanvas.getBoundingClientRect();
+      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+      return {
+        x: (clientX - rect.left) * (trackCanvas.width / rect.width),
+        y: (clientY - rect.top) * (trackCanvas.height / rect.height)
+      };
+    }
+
+    trackCanvas.addEventListener('mousedown', (e) => {
+      const pos = getCanvasCoords(e);
+      if (Math.hypot(pos.x - robot.x, pos.y - robot.y) < 35) robot.dragging = true;
+    });
+    trackCanvas.addEventListener('mousemove', (e) => {
+      if (!robot.dragging) return;
+      const pos = getCanvasCoords(e);
+      robot.x = pos.x;
+      robot.y = pos.y;
+    });
+    window.addEventListener('mouseup', () => { robot.dragging = false; });
+
+    trackCanvas.addEventListener('touchstart', (e) => {
+      const pos = getCanvasCoords(e);
+      if (Math.hypot(pos.x - robot.x, pos.y - robot.y) < 40) {
+        robot.dragging = true;
+        e.preventDefault();
+      }
+    }, { passive: false });
+    trackCanvas.addEventListener('touchmove', (e) => {
+      if (!robot.dragging) return;
+      const pos = getCanvasCoords(e);
+      robot.x = pos.x;
+      robot.y = pos.y;
+      e.preventDefault();
+    }, { passive: false });
+    window.addEventListener('touchend', () => { robot.dragging = false; });
+
+    function loopTrackSimulation() {
+      const ctx = trackCanvas.getContext('2d');
+      const W = trackCanvas.width;
+      const H = trackCanvas.height;
+
+      ctx.fillStyle = '#0b1120';
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
+      ctx.lineWidth = 1;
+      for (let gx = 0; gx < W; gx += 30) { ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, H); ctx.stroke(); }
+      for (let gy = 0; gy < H; gy += 30) { ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke(); }
+
+      ctx.strokeStyle = '#f8fafc';
+      ctx.lineWidth = 18;
+      if (currentTrackId === 1) {
+        ctx.beginPath();
+        ctx.ellipse(300, 200, 215, 128, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = '#f59e0b';
+        ctx.fillRect(236, 56, 6, 32);
+      } else if (currentTrackId === 2) {
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(TRACK2_POINTS[0].x, TRACK2_POINTS[0].y);
+        for (let i = 1; i < TRACK2_POINTS.length; i++) {
+          ctx.lineTo(TRACK2_POINTS[i].x, TRACK2_POINTS[i].y);
+        }
+        ctx.stroke();
+
+        ctx.fillStyle = '#f59e0b';
+        ctx.fillRect(120, 49, 6, 32);
+
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = 'bold 10px Inter, sans-serif';
+        ctx.fillText('90°', 272, 60);
+        ctx.fillText('135° Geniş', 452, 72);
+        ctx.fillText('Yay Viraj', 272, 208);
+        ctx.fillText('90°', 55, 350);
+      } else if (currentTrackId === 3) {
+        ctx.lineCap = 'square';
+        ctx.lineJoin = 'miter';
+        ctx.beginPath();
+        ctx.moveTo(TRACK3_POINTS[0].x, TRACK3_POINTS[0].y);
+        for (let i = 1; i < TRACK3_POINTS.length; i++) {
+          ctx.lineTo(TRACK3_POINTS[i].x, TRACK3_POINTS[i].y);
+        }
+        ctx.stroke();
+
+        ctx.fillStyle = '#f59e0b';
+        ctx.fillRect(120, 44, 6, 32);
+
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = 'bold 10px Inter, sans-serif';
+        ctx.fillText('90°', 262, 55);
+        ctx.fillText('90°', 234, 172);
+        ctx.fillText('90°', 532, 150);
+        ctx.fillText('90°', 532, 354);
+        ctx.fillText('90°', 355, 354);
+        ctx.fillText('90°', 382, 240);
+        ctx.fillText('90°', 194, 240);
+        ctx.fillText('90°', 222, 354);
+        ctx.fillText('90°', 50, 354);
+      } else if (currentTrackId === 4) {
+        ctx.lineCap = 'butt';
+        ctx.lineJoin = 'miter';
+        ctx.lineWidth = 14;
+        ctx.beginPath();
+        ctx.moveTo(TRACK4_POINTS[0].x, TRACK4_POINTS[0].y);
+        for (let i = 1; i < TRACK4_POINTS.length; i++) {
+          ctx.lineTo(TRACK4_POINTS[i].x, TRACK4_POINTS[i].y);
+        }
+        ctx.stroke();
+
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(492, 92, 46, 8);
+        ctx.fillRect(492, 110, 46, 8);
+        ctx.fillRect(492, 128, 46, 8);
+
+        ctx.fillStyle = '#facc15';
+        ctx.font = 'bold 9.5px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('BAŞLANGIÇ NOKTASI', 515, 66);
+        ctx.textAlign = 'left';
+      } else {
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 14;
+        ctx.beginPath();
+        ctx.moveTo(TRACK5_POINTS[0].x, TRACK5_POINTS[0].y);
+        for (let i = 1; i < TRACK5_POINTS.length; i++) {
+          ctx.lineTo(TRACK5_POINTS[i].x, TRACK5_POINTS[i].y);
+        }
+        ctx.stroke();
+
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(482, 320, 8, 44);
+        ctx.fillRect(500, 320, 8, 44);
+        ctx.fillRect(518, 320, 8, 44);
+
+        ctx.fillStyle = '#facc15';
+        ctx.font = 'bold 9.5px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('BAŞLANGIÇ', 504, 312);
+        ctx.textAlign = 'left';
+      }
+
+      const hw = getHardwareSimulationStatus();
+      const sensorDist = 24;
+      const sensorSpacing = 5.2;
+      const physicalSensors = [];
+      const physicalPositions = [];
+
+      for (let i = 0; i < 8; i++) {
+        const lateralOffset = (i - 3.5) * sensorSpacing;
+        const sx = robot.x + Math.cos(robot.angle) * sensorDist - Math.sin(robot.angle) * lateralOffset;
+        const sy = robot.y + Math.sin(robot.angle) * sensorDist + Math.cos(robot.angle) * lateralOffset;
+        physicalPositions.push({ x: sx, y: sy });
+
+        const onWhite = isPointOnWhiteLine(sx, sy);
+        const analogVal = hw.qtrPowered
+          ? (onWhite ? Math.floor(110 + Math.random() * 25) : Math.floor(875 + Math.random() * 35))
+          : 1023;
+        physicalSensors.push({ onWhite, analogVal });
+
+        const ledEl = document.getElementById(`modal-led-${i + 1}`);
+        if (ledEl) {
+          ledEl.className = (hw.qtrPowered && onWhite)
+            ? 'w-5 h-5 rounded-full bg-amber-400 shadow-[0_0_8px_#fbbf24] border border-amber-200 transition-colors'
+            : 'w-5 h-5 rounded-full bg-slate-800 border border-slate-600 transition-colors';
+        }
+      }
+
+      let weightedSum = 0;
+      let activeCount = 0;
+
+      for (let aIdx = 0; aIdx < 8; aIdx++) {
+        const physIdx = hw.analogMap[aIdx];
+        const reading = (physIdx !== -1 && hw.qtrPowered) ? physicalSensors[physIdx].analogVal : 1023;
+        const isLineDetected = uploadedFirmware.invertLineLogic
+          ? (reading > uploadedFirmware.esikDeger)
+          : (reading < uploadedFirmware.esikDeger);
+
+        if (isLineDetected) {
+          weightedSum += (aIdx - 3.5) * 100;
+          activeCount++;
+        }
+
+        const pinBox = document.getElementById(`top-pin-box-${aIdx}`);
+        const pinVal = document.getElementById(`top-pin-val-${aIdx}`);
+        if (pinBox && pinVal) {
+          pinVal.innerText = reading;
+          if (physIdx === -1 || !hw.qtrPowered) {
+            pinBox.className = 'bg-slate-950 border border-slate-800 rounded-lg py-1 px-1 transition-colors opacity-60';
+            pinVal.className = 'text-slate-500 font-semibold mt-0.5';
+          } else if (isLineDetected) {
+            pinBox.className = 'bg-amber-500/20 border border-amber-400 rounded-lg py-1 px-1 transition-colors';
+            pinVal.className = 'text-amber-300 font-bold mt-0.5';
+          } else {
+            pinBox.className = 'bg-slate-950 border border-slate-800 rounded-lg py-1 px-1 transition-colors';
+            pinVal.className = 'text-slate-400 font-semibold mt-0.5';
+          }
+        }
+      }
+
+      let cmdLeftPwm = 0;
+      let cmdRightPwm = 0;
+      const baseSpeed = parseInt(document.getElementById('base-speed-slider').value, 10);
+      const effectiveObstacle = hw.mz80Powered && hw.mz80ConnectedToD2 && isObstaclePresent && !uploadedFirmware.disableMz80;
+      const guidanceEl = document.getElementById('pid-dynamic-guidance');
+      const pidBadgeEl = document.getElementById('pid-live-badge');
+      if (pidBadgeEl) {
+        pidBadgeEl.innerText = `Kp:${uploadedFirmware.kp.toFixed(2)} | Arama:${uploadedFirmware.aramaHizi}`;
+      }
+
+      if (!hw.hasAnyPower) {
+        if (guidanceEl) guidanceEl.innerHTML = '⚡ <strong>Yönlendirme:</strong> Önce güç anahtarını <strong>AÇIK (ON)</strong> konumuna getirin.';
+      } else if (!isCodeUploaded) {
+        if (guidanceEl) guidanceEl.innerHTML = '💾 <strong>Yönlendirme:</strong> 2. Ekrandan 12 alt bölümü yazıp kodu Arduino\'ya yükleyin.';
+      } else if (effectiveObstacle) {
+        if (guidanceEl) guidanceEl.innerHTML = '🚧 <strong>Beklemede:</strong> MZ80 engel algılıyor (D2=0). Başlamak için <strong>"Engeli Kaldır"</strong> butonuna basın.';
+      } else if (hw.nanoPowered && isCodeUploaded && !effectiveObstacle) {
+        if (activeCount > 0) {
+          offTrackFrames = 0;
+          const error = weightedSum / activeCount;
+          if (error < -100) pidLastDir = -1;
+          else if (error > 100) pidLastDir = 1;
+
+          pidIntegral = Math.max(-1000, Math.min(1000, pidIntegral + error));
+          const derivative = error - pidLastError;
+          const steer = (uploadedFirmware.kp * error) + (uploadedFirmware.ki * pidIntegral) + (uploadedFirmware.kd * derivative);
+          pidLastError = error;
+
+          cmdLeftPwm  = Math.max(-255, Math.min(255, Math.round(baseSpeed + (uploadedFirmware.invertSteering ? -steer : steer))));
+          cmdRightPwm = Math.max(-255, Math.min(255, Math.round(baseSpeed - (uploadedFirmware.invertSteering ? -steer : steer))));
+
+          if (guidanceEl) {
+            if (Math.abs(error) < 60) {
+              guidanceEl.innerHTML = '✅ <strong>Düz Hat:</strong> Robot beyaz çizgi merkezinde ilerliyor.';
+            } else {
+              guidanceEl.innerHTML = `🔄 <strong>Viraj Düzeltmesi:</strong> Hata=${Math.round(error)} | Oransal kontrol (Kp=${uploadedFirmware.kp}) devrede.`;
+            }
+          }
+        } else {
+          offTrackFrames++;
+          const turnSpeed = uploadedFirmware.aramaHizi;
+          cmdLeftPwm  = turnSpeed;
+          cmdRightPwm = -turnSpeed;
+          if (guidanceEl) {
+            guidanceEl.innerHTML = `📐 <strong>Çizgi Arama Modu:</strong> Sensörler çizgiden çıktı, <code>motorSur(${turnSpeed}, -${turnSpeed})</code> ile çizgi aranıyor.`;
+          }
+        }
+      }
+
+      let actualLeftWheel = 0;
+      let actualRightWheel = 0;
+
+      if (hw.chA) {
+        if (hw.chA.motor === 'left') actualLeftWheel += cmdLeftPwm * hw.chA.dir;
+        if (hw.chA.motor === 'right') actualRightWheel += cmdLeftPwm * hw.chA.dir;
+      }
+      if (hw.chB) {
+        if (hw.chB.motor === 'left') actualLeftWheel += cmdRightPwm * hw.chB.dir;
+        if (hw.chB.motor === 'right') actualRightWheel += cmdRightPwm * hw.chB.dir;
+      }
+
+      actualLeftWheel = Math.max(-255, Math.min(255, actualLeftWheel));
+      actualRightWheel = Math.max(-255, Math.min(255, actualRightWheel));
+
+      if (!robot.dragging && (actualLeftWheel !== 0 || actualRightWheel !== 0)) {
+        const speedNorm = (actualLeftWheel + actualRightWheel) / 2;
+        const speedCurve = Math.sign(speedNorm) * Math.pow(Math.abs(speedNorm) / 255, 1.35);
+        const linearVel = speedCurve * 6.2;
+        const angularVel = ((actualLeftWheel - actualRightWheel) / 255) * 0.145;
+
+        robot.angle += angularVel;
+        robot.x += Math.cos(robot.angle) * linearVel;
+        robot.y += Math.sin(robot.angle) * linearVel;
+
+        robot.x = Math.max(25, Math.min(W - 25, robot.x));
+        robot.y = Math.max(25, Math.min(H - 25, robot.y));
+      }
+
+      document.getElementById('telemetry-left-pwm').innerText = `${Math.round(actualLeftWheel)} PWM`;
+      document.getElementById('telemetry-right-pwm').innerText = `${Math.round(actualRightWheel)} PWM`;
+      document.getElementById('bar-left-pwm').style.width = `${Math.min(100, Math.abs(actualLeftWheel) / 2.55)}%`;
+      document.getElementById('bar-right-pwm').style.width = `${Math.min(100, Math.abs(actualRightWheel) / 2.55)}%`;
+
+      if (isObstaclePresent) {
+        const obsDist = 56;
+        const ox = robot.x + Math.cos(robot.angle) * obsDist;
+        const oy = robot.y + Math.sin(robot.angle) * obsDist;
+
+        ctx.strokeStyle = 'rgba(244, 63, 94, 0.7)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.moveTo(robot.x + Math.cos(robot.angle) * 26, robot.y + Math.sin(robot.angle) * 26);
+        ctx.lineTo(ox, oy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.save();
+        ctx.translate(ox, oy);
+        ctx.rotate(robot.angle);
+        ctx.fillStyle = '#e11d48';
+        ctx.strokeStyle = '#fda4af';
+        ctx.lineWidth = 2;
+        ctx.fillRect(-10, -22, 20, 44);
+        ctx.strokeRect(-10, -22, 20, 44);
+        ctx.restore();
+      }
+
+      ctx.save();
+      ctx.translate(robot.x, robot.y);
+      ctx.rotate(robot.angle);
+
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(-14, -22, 22, 6);
+      ctx.fillRect(-14, 16, 22, 6);
+
+      ctx.fillStyle = '#facc15';
+      ctx.strokeStyle = '#ca8a04';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-20, -16, 40, 32, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#1d4ed8';
+      ctx.fillRect(-12, -8, 22, 16);
+
+      ctx.fillStyle = isObstaclePresent ? '#ef4444' : '#22c55e';
+      ctx.beginPath();
+      ctx.arc(21, 0, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(21, -22, 6, 44);
+
+      ctx.restore();
+
+      physicalPositions.forEach((pos, idx) => {
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y, 2.5, 0, Math.PI * 2);
+        ctx.fillStyle = (hw.qtrPowered && physicalSensors[idx].onWhite) ? '#f59e0b' : '#475569';
+        ctx.fill();
+      });
+
+      trackAnimId = requestAnimationFrame(loopTrackSimulation);
+    }
+
+    // =========================================================================
+    // 11. TOOLTIP & TOAST HELPERS
+    // =========================================================================
+    function showTooltip(e, pin) {
+      const tip = document.getElementById('pin-tooltip');
+      document.getElementById('tooltip-title').innerText = `${pin.comp} — ${pin.label}`;
+      document.getElementById('tooltip-desc').innerText = pin.desc;
+      tip.classList.remove('hidden');
+      moveTooltip(e);
+    }
+
+    function moveTooltip(e) {
+      const tip = document.getElementById('pin-tooltip');
+      tip.style.left = (e.clientX + 14) + 'px';
+      tip.style.top = (e.clientY + 14) + 'px';
+    }
+
+    function hideTooltip() {
+      document.getElementById('pin-tooltip').classList.add('hidden');
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const box = document.getElementById('toast-box');
+      document.getElementById('toast-msg').innerText = msg;
+      box.classList.remove('hidden');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => box.classList.add('hidden'), 3200);
+    }
+
+    // Initialize application on page load
+    window.onload = function () {
+      initBoard();
+      initCodingWorkshop();
+
+      setTimeout(() => {
+        const autoWireBtn = document.getElementById('btn-auto-wire');
+        if (autoWireBtn) {
+          autoWireBtn.classList.remove('hidden');
+          showToast('✨ 115 dakika doldu: "Otomatik Bağla" butonu aktif edildi.');
+        }
+      }, 115 * 60 * 1000);
+    };
+  </script>
+</body>
+</html>
