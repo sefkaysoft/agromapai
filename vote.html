@@ -128,6 +128,45 @@
     errBox.innerText = "⚠️ " + msg;
   }
 
+  function jsonpRequest(queryStr, callbackName, onSuccess, onError) {
+    const script = document.createElement("script");
+    let finished = false;
+
+    const timer = setTimeout(() => {
+      if (finished) return;
+      finished = true;
+      cleanup();
+      onError("İstek zaman aşımına uğradı. Dağıtım izinlerinin 'Herkes (Anyone)' olduğundan emin olun.");
+    }, 12000);
+
+    function cleanup() {
+      clearTimeout(timer);
+      if (script.parentNode) script.parentNode.removeChild(script);
+      try { delete window[callbackName]; } catch (e) { window[callbackName] = undefined; }
+    }
+
+    window[callbackName] = function(data) {
+      if (finished) return;
+      finished = true;
+      cleanup();
+      if (!data || !data.ok) {
+        onError((data && data.error) || "Veri alınamadı.");
+      } else {
+        onSuccess(data);
+      }
+    };
+
+    script.onerror = function() {
+      if (finished) return;
+      finished = true;
+      cleanup();
+      onError("Google Apps Script bağlantısı kurulamadı.");
+    };
+
+    script.src = API_URL + "?" + queryStr + "&callback=" + encodeURIComponent(callbackName);
+    document.body.appendChild(script);
+  }
+
   window.onload = function() {
     if (hasVoted) {
       document.getElementById('loader').style.display = 'none';
@@ -143,13 +182,13 @@
         .withFailureHandler(err => showError(err && err.message ? err.message : "Veriler çekilemedi."))
         .getLogosFromDrive();
     } else {
-      fetch(API_URL + "?action=getLogos")
-        .then(res => res.json())
-        .then(data => {
-          if (!data.ok) throw new Error(data.error || "Veriler çekilemedi.");
-          renderLogos(data.logos);
-        })
-        .catch(err => showError(err.message || "Bağlantı hatası."));
+      const cbName = "cb_logos_" + Date.now();
+      jsonpRequest(
+        "action=getLogos",
+        cbName,
+        data => renderLogos(data.logos),
+        errMsg => showError(errMsg)
+      );
     }
   };
 
@@ -207,23 +246,22 @@
         })
         .submitVote({ logoId, logoName, rawName });
     } else {
-      const url = API_URL
-        + "?action=vote"
+      const cbName = "cb_vote_" + Date.now();
+      const q = "action=vote"
         + "&logoId=" + encodeURIComponent(logoId)
         + "&logoName=" + encodeURIComponent(logoName)
         + "&rawName=" + encodeURIComponent(rawName);
 
-      fetch(url)
-        .then(res => res.json())
-        .then(data => {
-          if (!data.ok) throw new Error(data.error || "Oy kaydedilemedi.");
-          onVoteSuccess(logoName);
-        })
-        .catch(err => {
+      jsonpRequest(
+        q,
+        cbName,
+        () => onVoteSuccess(logoName),
+        errMsg => {
           allBtns.forEach(b => b.disabled = false);
           btn.innerText = "🗳️ Vote / Oy Ver";
-          alert("Oy kaydedilemedi: " + (err.message || "Bağlantı hatası"));
-        });
+          alert("Oy kaydedilemedi: " + errMsg);
+        }
+      );
     }
   }
 </script>
