@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>STREAM-BLUE Logo Voting</title>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --primary: #0284C7;
+      --primary-dark: #0369A1;
+      --accent: #10B981;
+      --card: #FFFFFF;
+      --text: #0F172A;
+      --muted: #64748B;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Plus Jakarta Sans', sans-serif; }
+    body { background: linear-gradient(135deg, #E0F2FE 0%, #F8FAFC 100%); color: var(--text); min-height: 100vh; padding-bottom: 60px; }
+
+    header {
+      background: linear-gradient(135deg, #0369A1 0%, #0284C7 60%, #0EA5E9 100%);
+      color: white; text-align: center; padding: 36px 20px;
+      box-shadow: 0 4px 20px rgba(2, 132, 199, 0.2);
+    }
+    header .badge {
+      display: inline-block; background: rgba(255,255,255,0.2); padding: 6px 14px;
+      border-radius: 999px; font-size: 12px; font-weight: 700; letter-spacing: 0.5px; margin-bottom: 10px;
+    }
+    header h1 { font-size: 28px; font-weight: 800; margin-bottom: 8px; }
+    header p { font-size: 15px; opacity: 0.92; max-width: 680px; margin: 0 auto; }
+
+    .container { max-width: 1140px; margin: 0 auto; padding: 28px 16px; }
+
+    .info-banner {
+      background: var(--card); border-radius: 14px; padding: 14px 20px;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05); margin-bottom: 26px;
+      border: 1px solid #BAE6FD; text-align: center; font-size: 13.5px; color: #334155;
+    }
+
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 22px; }
+    .card {
+      background: var(--card); border-radius: 18px; overflow: hidden;
+      box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06); border: 2px solid transparent;
+      transition: all 0.25s ease; display: flex; flex-direction: column;
+    }
+    .card:hover { transform: translateY(-4px); box-shadow: 0 12px 24px rgba(2, 132, 199, 0.14); border-color: #7DD3FC; }
+
+    .img-wrap {
+      width: 100%; height: 220px; background: #F8FAFC; display: flex; align-items: center;
+      justify-content: center; padding: 14px; cursor: zoom-in; position: relative; border-bottom: 1px solid #F1F5F9;
+    }
+    .img-wrap img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
+    .zoom-hint {
+      position: absolute; bottom: 8px; right: 8px; background: rgba(15,23,42,0.65);
+      color: white; font-size: 11px; padding: 3px 8px; border-radius: 6px;
+    }
+
+    .card-body { padding: 16px; display: flex; flex-direction: column; gap: 12px; flex-grow: 1; justify-content: space-between; }
+    .logo-num {
+      font-size: 20px; font-weight: 800; color: var(--primary-dark); text-align: center;
+      background: #F0F9FF; padding: 6px 12px; border-radius: 10px;
+    }
+
+    .vote-btn {
+      width: 100%; padding: 12px; border: none; border-radius: 10px;
+      background: var(--primary); color: white; font-weight: 700; font-size: 14px;
+      cursor: pointer; transition: 0.2s;
+    }
+    .vote-btn:hover { background: var(--primary-dark); }
+    .vote-btn:disabled { background: #94A3B8; cursor: not-allowed; }
+
+    #loader { text-align: center; padding: 50px; font-size: 16px; font-weight: 600; color: var(--primary); }
+    #error-box {
+      display: none; background: #FEF2F2; border: 1.5px solid #EF4444; color: #991B1B;
+      padding: 20px; border-radius: 14px; text-align: center; margin-top: 16px; font-size: 14px;
+    }
+    #success-box {
+      display: none; background: #DCFCE7; border: 2px solid #10B981; color: #065F46;
+      padding: 32px 24px; border-radius: 18px; text-align: center; margin-top: 20px;
+    }
+
+    .modal {
+      display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.85);
+      z-index: 999; align-items: center; justify-content: center; padding: 20px;
+    }
+    .modal img { max-width: 90vw; max-height: 85vh; border-radius: 12px; background: white; padding: 12px; }
+    .modal-close {
+      position: absolute; top: 20px; right: 28px; color: white; font-size: 32px; font-weight: bold; cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="badge">🇪🇺 EU MISSION & EUROPEAN BLUE SCHOOLS | STREAM-BLUE</div>
+  <h1>🌊 Official Project Logo Voting / Proje Logo Oylaması</h1>
+  <p>Click any logo to zoom in, then cast your vote by clicking the button under your favorite logo number!</p>
+</header>
+
+<div class="container">
+  <div class="info-banner">
+    🔒 <strong>Anonymous & Safe Voting / Anonim Oylama:</strong> No personal names, initials, or school/country details are collected. One vote per browser.
+  </div>
+
+  <div id="loader">⏳ Loading logos from Google Drive... / Logolar Google Drive'dan yükleniyor...</div>
+  <div id="error-box"></div>
+  <div class="grid" id="logo-grid"></div>
+
+  <div id="success-box">
+    <h2>🎉 Thank You! Your Vote Has Been Recorded! / Oyunuz Kaydedildi!</h2>
+    <p style="margin-top:10px; font-size:15px;" id="voted-summary"></p>
+  </div>
+</div>
+
+<div class="modal" id="zoomModal" onclick="this.style.display='none'">
+  <span class="modal-close">&times;</span>
+  <img id="modalImg" src="" alt="Preview">
+</div>
+
+<script>
+  const hasVoted = localStorage.getItem('stream_blue_voted') === 'true';
+
+  window.onload = function() {
+    if (hasVoted) {
+      document.getElementById('loader').style.display = 'none';
+      document.querySelector('.info-banner').style.display = 'none';
+      document.getElementById('success-box').style.display = 'block';
+      document.getElementById('voted-summary').innerText = "You have already cast your vote from this browser. / Bu tarayıcıdan daha önce oy kullandınız.";
+      return;
+    }
+
+    google.script.run
+      .withSuccessHandler(renderLogos)
+      .withFailureHandler(function(err) {
+        document.getElementById('loader').style.display = 'none';
+        const errBox = document.getElementById('error-box');
+        errBox.style.display = 'block';
+        errBox.innerText = "⚠️ " + (err && err.message ? err.message : "Veriler çekilemedi.");
+      })
+      .getLogosFromDrive();
+  };
+
+  function renderLogos(logos) {
+    document.getElementById('loader').style.display = 'none';
+    const grid = document.getElementById('logo-grid');
+    if (!logos || logos.length === 0) {
+      grid.innerHTML = "<p style='text-align:center; grid-column:1/-1;'>No images found in the Drive folder.</p>";
+      return;
+    }
+    logos.forEach(logo => {
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.innerHTML = `
+        <div class="img-wrap" onclick="openZoom('${logo.url}')">
+          <img src="${logo.url}" alt="Logo ${logo.name}" loading="lazy">
+          <span class="zoom-hint">🔍 Zoom</span>
+        </div>
+        <div class="card-body">
+          <div class="logo-num">#${logo.name}</div>
+          <button class="vote-btn" onclick="castVote('${logo.id}', '${logo.name}', '${logo.rawName}', this)">🗳️ Vote / Oy Ver</button>
+        </div>
+      `;
+      grid.appendChild(card);
+    });
+  }
+
+  function openZoom(url) {
+    document.getElementById('modalImg').src = url;
+    document.getElementById('zoomModal').style.display = 'flex';
+  }
+
+  function castVote(logoId, logoName, rawName, btn) {
+    if (!confirm(`Confirm your vote for Logo #${logoName}?\nLogo #${logoName} için oyunuzu onaylıyor musunuz?`)) return;
+
+    const allBtns = document.querySelectorAll('.vote-btn');
+    allBtns.forEach(b => b.disabled = true);
+    btn.innerText = "⏳ Saving...";
+
+    google.script.run
+      .withSuccessHandler(function() {
+        localStorage.setItem('stream_blue_voted', 'true');
+        document.getElementById('logo-grid').style.display = 'none';
+        document.querySelector('.info-banner').style.display = 'none';
+        document.getElementById('success-box').style.display = 'block';
+        document.getElementById('voted-summary').innerHTML = `Selected Logo: <strong>#${logoName}</strong>`;
+      })
+      .withFailureHandler(function(err) {
+        allBtns.forEach(b => b.disabled = false);
+        btn.innerText = "🗳️ Vote / Oy Ver";
+        alert("Oy kaydedilemedi: " + (err && err.message ? err.message : "Bilinmeyen hata"));
+      })
+      .submitVote({ logoId, logoName, rawName });
+  }
+</script>
+</body>
+</html>
