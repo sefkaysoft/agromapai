@@ -117,7 +117,16 @@
 </div>
 
 <script>
+  const API_URL = "https://script.google.com/macros/s/AKfycbwDxDSP9kUdIpXp2AVpehImG_e-6prGv5Q7M5V3RhRdDJw9QcWS1ebVLh1nI45n4nd7KA/exec";
   const hasVoted = localStorage.getItem('stream_blue_voted') === 'true';
+  const isInsideAppsScript = typeof google !== "undefined" && google.script && google.script.run;
+
+  function showError(msg) {
+    document.getElementById('loader').style.display = 'none';
+    const errBox = document.getElementById('error-box');
+    errBox.style.display = 'block';
+    errBox.innerText = "⚠️ " + msg;
+  }
 
   window.onload = function() {
     if (hasVoted) {
@@ -128,15 +137,20 @@
       return;
     }
 
-    google.script.run
-      .withSuccessHandler(renderLogos)
-      .withFailureHandler(function(err) {
-        document.getElementById('loader').style.display = 'none';
-        const errBox = document.getElementById('error-box');
-        errBox.style.display = 'block';
-        errBox.innerText = "⚠️ " + (err && err.message ? err.message : "Veriler çekilemedi.");
-      })
-      .getLogosFromDrive();
+    if (isInsideAppsScript) {
+      google.script.run
+        .withSuccessHandler(renderLogos)
+        .withFailureHandler(err => showError(err && err.message ? err.message : "Veriler çekilemedi."))
+        .getLogosFromDrive();
+    } else {
+      fetch(API_URL + "?action=getLogos")
+        .then(res => res.json())
+        .then(data => {
+          if (!data.ok) throw new Error(data.error || "Veriler çekilemedi.");
+          renderLogos(data.logos);
+        })
+        .catch(err => showError(err.message || "Bağlantı hatası."));
+    }
   };
 
   function renderLogos(logos) {
@@ -168,6 +182,14 @@
     document.getElementById('zoomModal').style.display = 'flex';
   }
 
+  function onVoteSuccess(logoName) {
+    localStorage.setItem('stream_blue_voted', 'true');
+    document.getElementById('logo-grid').style.display = 'none';
+    document.querySelector('.info-banner').style.display = 'none';
+    document.getElementById('success-box').style.display = 'block';
+    document.getElementById('voted-summary').innerHTML = `Selected Logo: <strong>#${logoName}</strong>`;
+  }
+
   function castVote(logoId, logoName, rawName, btn) {
     if (!confirm(`Confirm your vote for Logo #${logoName}?\nLogo #${logoName} için oyunuzu onaylıyor musunuz?`)) return;
 
@@ -175,20 +197,34 @@
     allBtns.forEach(b => b.disabled = true);
     btn.innerText = "⏳ Saving...";
 
-    google.script.run
-      .withSuccessHandler(function() {
-        localStorage.setItem('stream_blue_voted', 'true');
-        document.getElementById('logo-grid').style.display = 'none';
-        document.querySelector('.info-banner').style.display = 'none';
-        document.getElementById('success-box').style.display = 'block';
-        document.getElementById('voted-summary').innerHTML = `Selected Logo: <strong>#${logoName}</strong>`;
-      })
-      .withFailureHandler(function(err) {
-        allBtns.forEach(b => b.disabled = false);
-        btn.innerText = "🗳️ Vote / Oy Ver";
-        alert("Oy kaydedilemedi: " + (err && err.message ? err.message : "Bilinmeyen hata"));
-      })
-      .submitVote({ logoId, logoName, rawName });
+    if (isInsideAppsScript) {
+      google.script.run
+        .withSuccessHandler(() => onVoteSuccess(logoName))
+        .withFailureHandler(err => {
+          allBtns.forEach(b => b.disabled = false);
+          btn.innerText = "🗳️ Vote / Oy Ver";
+          alert("Oy kaydedilemedi: " + (err && err.message ? err.message : "Bilinmeyen hata"));
+        })
+        .submitVote({ logoId, logoName, rawName });
+    } else {
+      const url = API_URL
+        + "?action=vote"
+        + "&logoId=" + encodeURIComponent(logoId)
+        + "&logoName=" + encodeURIComponent(logoName)
+        + "&rawName=" + encodeURIComponent(rawName);
+
+      fetch(url)
+        .then(res => res.json())
+        .then(data => {
+          if (!data.ok) throw new Error(data.error || "Oy kaydedilemedi.");
+          onVoteSuccess(logoName);
+        })
+        .catch(err => {
+          allBtns.forEach(b => b.disabled = false);
+          btn.innerText = "🗳️ Vote / Oy Ver";
+          alert("Oy kaydedilemedi: " + (err.message || "Bağlantı hatası"));
+        });
+    }
   }
 </script>
 </body>
